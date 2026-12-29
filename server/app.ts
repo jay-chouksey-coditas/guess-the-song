@@ -5,6 +5,7 @@ import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
 import pg from 'pg';
 import { type AuthOptions, registerAuth } from './auth.js';
 import { loadConfig } from './config.js';
+import { registerSongRoutes } from './routes/songs.js';
 
 export type AppDeps = {
   /** Rejects when the database is unreachable. */
@@ -24,6 +25,7 @@ export async function buildApp(deps: AppDeps = {}): Promise<FastifyInstance> {
   const pingDb = deps.pingDb ?? databasePing(app, loadConfig(env).databaseUrl);
 
   await registerAuth(app, { env, discoverOidc: deps.discoverOidc });
+  registerSongRoutes(app);
 
   app.get('/health', async (request, reply) => {
     try {
