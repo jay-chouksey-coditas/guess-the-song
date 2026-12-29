@@ -94,7 +94,7 @@ function tarmac(noise: Texture, detail: Texture) {
         float pebbles = texture2D(tDetail, vRoad / 1.5).a;
         vec3 gravel = mix(vec3(0.10, 0.088, 0.072), vec3(0.34, 0.30, 0.25), pebbles);
         road = mix(road, gravel, smoothstep(4.45, 4.62, edge));
-        diffuseColor.rgb = mix(road, mix(vec3(0.05, 0.062, 0.022), vec3(0.18, 0.17, 0.075), gritFar), smoothstep(5.2, 5.75, edge));`,
+        diffuseColor.rgb = mix(road, mix(vec3(0.10, 0.085, 0.036), vec3(0.25, 0.215, 0.095), gritFar), smoothstep(5.2, 5.75, edge));`,
       )
       .replace(
         '#include <roughnessmap_fragment>',

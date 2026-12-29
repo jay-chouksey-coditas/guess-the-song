@@ -3,6 +3,8 @@ import { Vector3 } from 'three';
 
 /** Tarmac from the middle to either edge, in metres. */
 export const ROAD_HALF_WIDTH = 4.6;
+/** The middle of the left lane, on the valley side, from the centre line. */
+export const LANE = 1.95;
 
 /** Distance of the road from the middle of the loop at an angle, and how fast that changes. */
 export function roadRadius(angle: number): number {

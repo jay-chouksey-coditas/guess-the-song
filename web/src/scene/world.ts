@@ -15,11 +15,12 @@ import {
   WebGLRenderer,
 } from 'three';
 import { createSky, SUN } from './atmosphere';
+import { createBus } from './bus';
 import { type Box, frameBus } from './framing';
 import { createGround } from './ground';
 import { clamp, mix } from './noise';
 import { chooseQuality } from './quality';
-import { roadPoint, towardsValley } from './road';
+import { LANE, roadPoint, towardsValley } from './road';
 import { createRoadside } from './roadside';
 import { terrainHeight } from './terrain';
 import { createDetailTexture, createNoiseTexture, createReliefTexture } from './textures';
@@ -27,29 +28,15 @@ import { createPlants } from './trees';
 
 /** Metres per second. */
 const CRUISE = 13;
-/** The left lane, on the valley side. */
-export const LANE = 1.95;
+
 const WARM_UP_FRAMES = 40;
 const MEASURED_FRAMES = 90;
 
 export type World = { setMode(mode: 'drive' | 'idle'): void; dispose(): void };
 
-/** The card over the scene. The side panel on the reveal does not count: it sits beside the TV. */
-function cardBox(): Box | null {
-  let box: Box | null = null;
-  for (const card of document.querySelectorAll('.app .card:not(.side)')) {
-    const { left, right, top, bottom } = card.getBoundingClientRect();
-    box = box
-      ? {
-          left: Math.min(box.left, left),
-          right: Math.max(box.right, right),
-          top: Math.min(box.top, top),
-          bottom: Math.max(box.bottom, bottom),
-        }
-      : { left, right, top, bottom };
-  }
-  return box;
-}
+/** The cards that lie over the scene. */
+const cardBoxes = (): Box[] =>
+  Array.from(document.querySelectorAll('.app .card'), (card) => card.getBoundingClientRect());
 
 export async function createWorld(options: {
   canvas: HTMLCanvasElement;
@@ -133,7 +120,7 @@ export async function createWorld(options: {
     reflected.mesh.geometry.dispose();
     reflected.material.dispose();
     scene.environment = environment.texture;
-    scene.environmentIntensity = 0.62;
+    scene.environmentIntensity = 0.85;
     extra.push(environment);
 
     const sky = createSky(noise);
@@ -157,13 +144,18 @@ export async function createWorld(options: {
     scene.add(plants.object);
     extra.push(plants);
 
+    await pause();
+    const bus = createBus();
+    scene.add(bus.object);
+    await pause();
+
     const camera = new PerspectiveCamera(40, 1, 0.5, 12000);
     let distance = 40;
     let speed = 0;
     let cruising = false;
     let time = 0;
-    let card = cardBox();
-    let sinceCard = 0;
+    let cards = cardBoxes();
+    let sinceCards = 0;
     const view = { width: 0, height: 0 };
     let ratio = 0;
     let sharp = true;
@@ -182,9 +174,10 @@ export async function createWorld(options: {
 
     const right = new Vector3();
     const up = new Vector3();
+    const corner = new Vector3();
     const follow = (dt: number) => {
       const visible = { width: view.width, height: Math.min(view.height, innerHeight) };
-      const wanted = frameBus(visible, card);
+      const wanted = frameBus(visible, cards);
       const ease = shot ? 1 - Math.exp(-dt * 2.6) : 1;
       shot ??= wanted;
       for (const key of ['x', 'y', 'width', 'height'] as const) {
@@ -193,10 +186,10 @@ export async function createWorld(options: {
 
       const { position, tangent } = roadPoint(distance);
       const out = towardsValley(tangent);
-      const bus = position.clone().addScaledVector(out, LANE);
-      bus.y += 1.7;
+      const middle = position.clone().addScaledVector(out, LANE);
+      middle.y += 1.7;
 
-      // Lens and distance that give the bus its width on screen, without too wide a lens.
+      // Distance that gives the bus about its width on screen, without too wide a lens.
       const busMetres = 9.6;
       const lens = Math.max((shot.width * 18.5) / busMetres, visible.width * 0.62);
       const away = (busMetres * lens) / shot.width;
@@ -204,35 +197,49 @@ export async function createWorld(options: {
       const ahead = Math.sqrt(away * away - aside * aside);
       const sway = still ? 0 : Math.sin(time * 0.11) * 0.12;
       camera.position
-        .copy(bus)
+        .copy(middle)
         .addScaledVector(tangent, ahead * (1 + sway))
         .addScaledVector(out, -aside);
       // High enough to put the skyline in the upper part of the screen.
       const skyline = visible.height * 0.4;
       camera.position.y = Math.max(
-        bus.y + clamp(((shot.y - skyline) * away) / lens, 1.2, away * 0.75),
+        middle.y + clamp(((shot.y - skyline) * away) / lens, 1.2, away * 0.75),
         terrainHeight(camera.position.x, camera.position.z) + 2.4,
       );
 
-      camera.fov = (2 * Math.atan(view.height / 2 / lens) * 180) / Math.PI;
-      camera.aspect = view.width / view.height;
       const pitch = 0.07;
       camera.lookAt(
-        bus.x,
+        middle.x,
         camera.position.y -
-          Math.hypot(bus.x - camera.position.x, bus.z - camera.position.z) * pitch,
-        bus.z,
+          Math.hypot(middle.x - camera.position.x, middle.z - camera.position.z) * pitch,
+        middle.z,
       );
       camera.updateMatrixWorld();
-      // Slide the picture, as a shift lens does, so the bus lands exactly in its place.
-      const seen = bus.clone().applyMatrix4(camera.matrixWorldInverse);
-      const x = view.width / 2 + (seen.x / -seen.z) * lens;
-      const y = view.height / 2 - (seen.y / -seen.z) * lens;
+
+      // The box around the bus as this camera sees it, for a lens one pixel long.
+      let [left, top, end, bottom] = [Infinity, Infinity, -Infinity, -Infinity];
+      for (const side of [-1.6, 1.6]) {
+        for (const high of [-1.65, 2.1]) {
+          for (const along of [-5.7, 5.8]) {
+            corner.copy(middle).addScaledVector(out, side).addScaledVector(tangent, along);
+            corner.y += high;
+            corner.applyMatrix4(camera.matrixWorldInverse);
+            left = Math.min(left, corner.x / -corner.z);
+            end = Math.max(end, corner.x / -corner.z);
+            top = Math.min(top, corner.y / corner.z);
+            bottom = Math.max(bottom, corner.y / corner.z);
+          }
+        }
+      }
+      const zoom = Math.min(shot.width / (end - left), shot.height / (bottom - top));
+      camera.fov = (2 * Math.atan(view.height / 2 / zoom) * 180) / Math.PI;
+      camera.aspect = view.width / view.height;
+      // Slide the picture, as a shift lens does, so that box lands exactly in its place.
       camera.setViewOffset(
         view.width,
         view.height,
-        x - shot.x,
-        y - shot.y,
+        view.width / 2 + ((left + end) / 2) * zoom - shot.x,
+        view.height / 2 + ((top + bottom) / 2) * zoom - shot.y,
         view.width,
         view.height,
       );
@@ -241,9 +248,9 @@ export async function createWorld(options: {
       const texel = (reach * 2) / sun.shadow.mapSize.x;
       right.crossVectors(new Vector3(0, 1, 0), SUN).normalize();
       up.crossVectors(SUN, right);
-      const a = Math.round(bus.dot(right) / texel) * texel;
-      const b = Math.round(bus.dot(up) / texel) * texel;
-      const c = Math.round(bus.dot(SUN));
+      const a = Math.round(middle.dot(right) / texel) * texel;
+      const b = Math.round(middle.dot(up) / texel) * texel;
+      const c = Math.round(middle.dot(SUN));
       sun.target.position
         .copy(right)
         .multiplyScalar(a)
@@ -283,10 +290,10 @@ export async function createWorld(options: {
         }
       }
       const dt = Math.min(elapsed / 1000, 0.1);
-      sinceCard += dt;
-      if (sinceCard > 0.15) {
-        card = cardBox();
-        sinceCard = 0;
+      sinceCards += dt;
+      if (sinceCards > 0.15) {
+        cards = cardBoxes();
+        sinceCards = 0;
       }
       if (!still) {
         time += dt;
@@ -294,6 +301,7 @@ export async function createWorld(options: {
         distance += speed * dt;
       }
       fitCanvas();
+      bus.update(distance, still ? 0 : dt);
       follow(dt);
       sky.material.uniforms.uTime = { value: time };
       ground.update(time);
@@ -301,6 +309,7 @@ export async function createWorld(options: {
       renderer.render(scene, camera);
     };
     fitCanvas();
+    bus.update(distance, 0);
     follow(0);
     await renderer.compileAsync(scene, camera);
     await pause();

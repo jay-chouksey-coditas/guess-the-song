@@ -345,7 +345,7 @@ function photograph(renderer: WebGLRenderer, kinds: Kind[], atlas: Texture): Web
   });
   const before = renderer.getClearColor(new Color());
   const alpha = renderer.getClearAlpha();
-  renderer.setClearColor(0x2c3a1c, 0);
+  renderer.setClearColor(0x141c0c, 0);
   renderer.setRenderTarget(target);
   renderer.clear();
   renderer.autoClear = false;

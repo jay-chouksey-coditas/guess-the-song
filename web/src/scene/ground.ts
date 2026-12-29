@@ -192,7 +192,7 @@ function groundMaterial(noise: Texture, relief: Texture, detail: Texture) {
         reflectedLight.directDiffuse *= vLight.x * (1.0 - 0.62 * cloudShade * smoothstep(250.0, 700.0, away));
         reflectedLight.directSpecular *= 0.0;
         reflectedLight.indirectSpecular *= 0.0;
-        reflectedLight.indirectDiffuse *= vLight.y;`,
+        reflectedLight.indirectDiffuse *= vLight.y * 0.74;`,
       );
   });
   return { material, uniforms };

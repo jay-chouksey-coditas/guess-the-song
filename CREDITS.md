@@ -1,6 +1,6 @@
 # Credits
 
-The 3D scene (mountains, road, trees, sky and every texture) is generated in code, in
+The 3D scene (mountains, road, trees, sky, bus and every texture) is generated in code, in
 `web/src/scene`. It uses no downloaded models, textures or other assets.
 
 - [Three.js](https://threejs.org) draws it. MIT licence.

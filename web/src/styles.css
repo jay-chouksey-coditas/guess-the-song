@@ -76,6 +76,10 @@ a {
   justify-content: space-between;
   align-items: center;
   gap: 12px;
+  /* The sky behind it can be bright. */
+  background: var(--panel);
+  border-radius: 12px;
+  padding: 6px 14px;
 }
 .brand {
   all: unset;
@@ -318,6 +322,8 @@ select {
   }
   .side {
     max-height: none;
+    /* A window onto the bus between the TV and the standings. */
+    margin-top: min(28vh, 240px);
   }
   .stage {
     padding: 14px;
