@@ -80,3 +80,23 @@ describe('web app', () => {
     await app.close();
   });
 });
+
+describe('request log', () => {
+  it.each(['/auth/callback?code=SECRETCODE&state=SECRETSTATE', '/nope?code=SECRETCODE'])(
+    'leaves out the query string of %s',
+    async (url) => {
+      const lines: string[] = [];
+      const app = await buildApp({
+        pingDb: ok,
+        env: {},
+        webDir: 'no-such-folder',
+        logger: { stream: { write: (line: string) => void lines.push(line) } },
+      });
+      await app.inject({ url });
+      await app.close();
+      const log = lines.join('');
+      expect(log).toContain(url.split('?')[0]);
+      expect(log).not.toContain('SECRET');
+    },
+  );
+});

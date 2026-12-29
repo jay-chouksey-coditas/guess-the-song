@@ -1,8 +1,9 @@
 import { existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import fastifyStatic from '@fastify/static';
-import Fastify, { type FastifyInstance } from 'fastify';
+import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
 import pg from 'pg';
+import { type AuthOptions, registerAuth } from './auth.js';
 import { loadConfig } from './config.js';
 
 export type AppDeps = {
@@ -10,12 +11,19 @@ export type AppDeps = {
   pingDb?: () => Promise<void>;
   /** Folder holding the built web app. */
   webDir?: string;
-  logger?: boolean;
+  /** A stream receives the log lines instead of stdout. */
+  logger?: boolean | { stream: { write: (line: string) => void } };
+  /** Settings; process.env unless a test replaces them. */
+  env?: NodeJS.ProcessEnv;
+  discoverOidc?: AuthOptions['discoverOidc'];
 };
 
 export async function buildApp(deps: AppDeps = {}): Promise<FastifyInstance> {
-  const app = Fastify({ logger: deps.logger ?? false });
-  const pingDb = deps.pingDb ?? databasePing(app, loadConfig(process.env).databaseUrl);
+  const env = deps.env ?? process.env;
+  const app = Fastify({ logger: loggerOptions(deps.logger) });
+  const pingDb = deps.pingDb ?? databasePing(app, loadConfig(env).databaseUrl);
+
+  await registerAuth(app, { env, discoverOidc: deps.discoverOidc });
 
   app.get('/health', async (request, reply) => {
     try {
@@ -29,19 +37,40 @@ export async function buildApp(deps: AppDeps = {}): Promise<FastifyInstance> {
 
   // The release folder is the working directory, both locally and on the lab.
   const webDir = resolve(deps.webDir ?? 'dist/web');
-  if (existsSync(join(webDir, 'index.html'))) {
+  const hasWebApp = existsSync(join(webDir, 'index.html'));
+  if (hasWebApp) {
     await app.register(fastifyStatic, { root: webDir });
-    app.setNotFoundHandler((request, reply) => {
-      const path = request.url.split('?')[0] ?? '';
-      const isApi = path === '/api' || path.startsWith('/api/');
-      if (request.method !== 'GET' || isApi) {
-        return reply.code(404).send({ error: 'Not found' });
-      }
-      return reply.sendFile('index.html');
-    });
   }
 
+  // Set even without a web app: Fastify's default handler logs the full URL.
+  app.setNotFoundHandler((request, reply) => {
+    const path = withoutQuery(request.url);
+    const isApi = path === '/api' || path.startsWith('/api/');
+    if (!hasWebApp || request.method !== 'GET' || isApi) {
+      return reply.code(404).send({ error: 'Not found' });
+    }
+    return reply.sendFile('index.html');
+  });
+
   return app;
+}
+
+const withoutQuery = (url: string) => url.split('?')[0] ?? '';
+
+/** Query strings stay out of the log: the sign-in callback carries the OAuth code. */
+function loggerOptions(logger: AppDeps['logger']) {
+  if (!logger) return false;
+  return {
+    ...(logger === true ? {} : logger),
+    serializers: {
+      req: (request: FastifyRequest) => ({
+        method: request.method,
+        url: withoutQuery(request.url),
+        host: request.host,
+        remoteAddress: request.ip,
+      }),
+    },
+  };
 }
 
 /** Without a database URL there is nothing to check, so the ping succeeds. */

@@ -5,7 +5,7 @@
   "type": "module",
   "packageManager": "pnpm@12.29.0",
   "engines": {
-    "node": ">=22"
+    "node": ">=22.12"
   },
   "scripts": {
     "dev": "concurrently -k \"tsx watch --env-file-if-exists=.env server/index.ts\" \"vite\"",
@@ -19,9 +19,11 @@
     "songs:check": "tsx scripts/check-songs.ts"
   },
   "dependencies": {
+    "@fastify/cookie": "^11.1.6",
     "@fastify/static": "^11.0.0",
     "drizzle-orm": "^0.45.4",
     "fastify": "^5.12.10",
+    "openid-client": "^6.9.1",
     "pg": "^8.23.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
