@@ -15,22 +15,22 @@ import {
   WebGLRenderer,
 } from 'three';
 import { createSky, SUN } from './atmosphere';
-import { createBus } from './bus';
-import { type Box, frameBus } from './framing';
+import { createBusInSteps } from './bus';
+import { type Box, frameBus, type Shot, sameBoxes } from './framing';
 import { createGround } from './ground';
 import { clamp, mix } from './noise';
-import { chooseQuality } from './quality';
+import { createFrameWatch, createPacer, frameInterval } from './pacing';
 import { LANE, roadPoint, towardsValley } from './road';
 import { createRoadside } from './roadside';
 import { terrainHeight } from './terrain';
 import { createDetailTexture, createNoiseTexture, createReliefTexture } from './textures';
 import { createPlants } from './trees';
+import { cardIdle, compileFor, warmUp } from './warmup';
 
 /** Metres per second. */
 const CRUISE = 13;
-
-const WARM_UP_FRAMES = 40;
-const MEASURED_FRAMES = 90;
+/** How often to look where the cards are, in milliseconds. */
+const LOOK_EVERY = 150;
 
 export type World = { setMode(mode: 'drive' | 'idle'): void; dispose(): void };
 
@@ -43,6 +43,8 @@ export async function createWorld(options: {
   low: boolean;
   still: boolean;
   signal: AbortSignal;
+  /** The device is too slow for the full scene. */
+  onSlow: () => void;
   onLost: () => void;
 }): Promise<World> {
   const { canvas, still, signal } = options;
@@ -61,6 +63,9 @@ export async function createWorld(options: {
   const extra: { dispose(): void }[] = [];
   let frame = 0;
   let stopped = false;
+  // Timers are slowed down in background tabs; messages are not.
+  const channel = new MessageChannel();
+  let wake: (() => void) | undefined;
 
   function dispose() {
     if (stopped) return;
@@ -84,6 +89,11 @@ export async function createWorld(options: {
     for (const texture of textures) texture.dispose();
     for (const item of extra) item.dispose();
     renderer.dispose();
+    // Browsers keep few contexts alive, and are slow to notice that one is no longer used.
+    if (!renderer.getContext().isContextLost()) renderer.forceContextLoss();
+    wake?.();
+    channel.port1.close();
+    channel.port2.close();
   }
   function lost(event: Event) {
     event.preventDefault();
@@ -92,28 +102,34 @@ export async function createWorld(options: {
   }
   canvas.addEventListener('webglcontextlost', lost);
 
-  // Timers are slowed down in background tabs; messages are not.
-  const channel = new MessageChannel();
+  const checkOpen = () => {
+    if (signal.aborted || stopped) throw new DOMException('The scene was closed', 'AbortError');
+  };
   let sliceEnd = performance.now() + 12;
   const pause = async () => {
-    if (signal.aborted || stopped) throw new DOMException('The scene was closed', 'AbortError');
+    checkOpen();
     if (performance.now() < sliceEnd) return;
-    await new Promise((done) => {
-      channel.port1.onmessage = done;
+    await new Promise<void>((done) => {
+      wake = done;
+      channel.port1.onmessage = () => done();
       channel.port2.postMessage(0);
     });
+    checkOpen();
     sliceEnd = performance.now() + 12;
   };
 
   try {
     const noise = await createNoiseTexture(pause);
     const detail = await createDetailTexture(pause);
-    const relief = createReliefTexture(noise);
+    const relief = await createReliefTexture(noise, pause);
     extra.push(noise, detail, relief);
 
     const surroundings = new Scene();
     const reflected = createSky(noise, true);
     surroundings.add(reflected.mesh);
+    await pause();
+    await compileFor(renderer, surroundings);
+    await cardIdle(renderer, pause);
     const mapper = new PMREMGenerator(renderer);
     const environment = mapper.fromScene(surroundings, 0, 0.1, 10);
     mapper.dispose();
@@ -122,6 +138,7 @@ export async function createWorld(options: {
     scene.environment = environment.texture;
     scene.environmentIntensity = 0.85;
     extra.push(environment);
+    await pause();
 
     const sky = createSky(noise);
     scene.add(sky.mesh);
@@ -138,14 +155,14 @@ export async function createWorld(options: {
 
     const ground = await createGround(noise, relief, detail, low, pause);
     scene.add(ground.object);
-    scene.add(createRoadside(noise, detail));
+    scene.add(await createRoadside(noise, detail, pause));
     await pause();
     const plants = await createPlants(renderer, noise, detail, low, pause);
     scene.add(plants.object);
     extra.push(plants);
 
     await pause();
-    const bus = createBus();
+    const bus = await createBusInSteps(pause);
     scene.add(bus.object);
     await pause();
 
@@ -155,21 +172,26 @@ export async function createWorld(options: {
     let cruising = false;
     let time = 0;
     let cards = cardBoxes();
-    let sinceCards = 0;
+    let looked = 0;
+    let screen = 0;
     const view = { width: 0, height: 0 };
     let ratio = 0;
     let sharp = true;
-    let shot: ReturnType<typeof frameBus> | undefined;
+    let shot: Shot | undefined;
+    let wanted: Shot | undefined;
+    /** Travels with the bus, so that the camera rests when the bus does. */
+    let swing = 0;
 
     const fitCanvas = () => {
-      const wanted = Math.min(devicePixelRatio, sharp && !low ? 1.5 : 1);
+      const sharpness = Math.min(devicePixelRatio, sharp && !low ? 1.5 : 1);
       const width = canvas.clientWidth;
       const height = canvas.clientHeight;
-      if (width === view.width && height === view.height && wanted === ratio) return;
+      if (width === view.width && height === view.height && sharpness === ratio) return false;
       Object.assign(view, { width, height });
-      ratio = wanted;
+      ratio = sharpness;
       renderer.setPixelRatio(ratio);
       renderer.setSize(width, height, false);
+      return true;
     };
 
     const right = new Vector3();
@@ -177,9 +199,9 @@ export async function createWorld(options: {
     const corner = new Vector3();
     const follow = (dt: number) => {
       const visible = { width: view.width, height: Math.min(view.height, innerHeight) };
-      const wanted = frameBus(visible, cards);
-      const ease = shot ? 1 - Math.exp(-dt * 2.6) : 1;
-      shot ??= wanted;
+      wanted ??= frameBus(visible, cards);
+      const ease = shot && !still ? 1 - Math.exp(-dt * 2.6) : 1;
+      shot ??= { ...wanted };
       for (const key of ['x', 'y', 'width', 'height'] as const) {
         shot[key] = mix(shot[key], wanted[key], ease);
       }
@@ -195,7 +217,7 @@ export async function createWorld(options: {
       const away = (busMetres * lens) / shot.width;
       const aside = Math.min(away * 0.64, 15);
       const ahead = Math.sqrt(away * away - aside * aside);
-      const sway = still ? 0 : Math.sin(time * 0.11) * 0.12;
+      const sway = Math.sin(swing * 0.11) * 0.12;
       camera.position
         .copy(middle)
         .addScaledVector(tangent, ahead * (1 + sway))
@@ -266,54 +288,77 @@ export async function createWorld(options: {
       plants.thin();
     };
 
+    /** Whether the bus is where it should be on the screen, to the half pixel. */
+    const inPlace = () => {
+      const [from, to] = [shot, wanted];
+      if (!from || !to) return false;
+      return (['x', 'y', 'width', 'height'] as const).every((k) => Math.abs(from[k] - to[k]) < 0.5);
+    };
+
+    const pacer = createPacer();
+    const watch = createFrameWatch();
+    // A device is judged as soon as the scene is up, before a game starts if there is time.
+    let judged = low || still;
+    const judge = () => {
+      const ms = pacer.frameMs();
+      const verdict = ms === undefined || low ? undefined : watch.add(ms);
+      if (verdict === 'fine') judged = true;
+      if (verdict !== 'slow') return;
+      if (sharp && ratio > 1) {
+        sharp = false;
+        return;
+      }
+      slowDown();
+      judged = true;
+      options.onSlow();
+    };
+
     let last = performance.now();
-    let counted = -WARM_UP_FRAMES;
-    let total = 0;
     const draw = (now: number) => {
-      frame = requestAnimationFrame(draw);
-      const elapsed = now - last;
+      const dt = clamp((now - last) / 1000, 0, 0.15);
       last = now;
-      // A long gap is a hidden tab, not a slow device.
-      if (elapsed < 900 && !document.hidden) {
-        counted++;
-        if (counted > 0) total += elapsed;
-        if (counted === MEASURED_FRAMES) {
-          const quality = chooseQuality({
-            webgl: true,
-            avgFrameMs: total / counted,
-            mobile: low,
-          });
-          if (sharp && ratio > 1 && total / counted > 22) sharp = false;
-          else if (quality === 'low' && !low) slowDown();
-          counted = 0;
-          total = 0;
-        }
-      }
-      const dt = Math.min(elapsed / 1000, 0.1);
-      sinceCards += dt;
-      if (sinceCards > 0.15) {
-        cards = cardBoxes();
-        sinceCards = 0;
-      }
       if (!still) {
         time += dt;
         speed += ((cruising ? CRUISE : 0) - speed) * (1 - Math.exp(-dt * (cruising ? 0.7 : 1.1)));
+        if (!cruising && speed < 0.02) speed = 0;
         distance += speed * dt;
+        swing += (speed / CRUISE) * dt;
       }
-      fitCanvas();
       bus.update(distance, still ? 0 : dt);
       follow(dt);
-      sky.material.uniforms.uTime = { value: time };
+      sky.uTime.value = time;
       ground.update(time);
       plants.update(camera.position);
       renderer.render(scene, camera);
     };
+    const tick = (now: number) => {
+      if (stopped) return;
+      frame = requestAnimationFrame(tick);
+      let changed = fitCanvas();
+      if (changed || screen !== innerHeight) wanted = undefined;
+      screen = innerHeight;
+      if (now - looked > LOOK_EVERY) {
+        looked = now;
+        const found = cardBoxes();
+        if (!sameBoxes(found, cards)) wanted = undefined;
+        cards = found;
+      }
+      // With motion unwelcome, the bus is simply put where it belongs.
+      if (still && !wanted) changed = true;
+      const moving = cruising || speed > 0 || !judged || !inPlace();
+      if (!pacer.due(now, frameInterval({ still, moving, changed }))) return;
+      judge();
+      draw(now);
+    };
+
     fitCanvas();
     bus.update(distance, 0);
     follow(0);
-    await renderer.compileAsync(scene, camera);
-    await pause();
+    plants.update(camera.position);
+    await warmUp(renderer, scene, camera, pause);
+    checkOpen();
     draw(performance.now());
+    frame = requestAnimationFrame(tick);
     return {
       setMode(mode) {
         cruising = mode === 'drive';

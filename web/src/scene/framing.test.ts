@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { type Box, frameBus } from './framing';
+import { type Box, frameBus, sameBoxes } from './framing';
 
 const overlaps = (a: Box, b: Box) =>
   a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
@@ -54,5 +54,16 @@ describe('frameBus', () => {
     const shot = frameBus(phone, [{ left: 0, right: 375, top: 0, bottom: 1500 }]);
     expect(shot.width).toBeGreaterThan(100);
     expect(shot.y).toBeLessThan(812);
+  });
+});
+
+describe('sameBoxes', () => {
+  const box = { left: 1, right: 5, top: 2, bottom: 9 };
+  it('tells whether a card moved, came or went', () => {
+    expect(sameBoxes([], [])).toBe(true);
+    expect(sameBoxes([box], [{ ...box }])).toBe(true);
+    expect(sameBoxes([box], [{ ...box, bottom: 10 }])).toBe(false);
+    expect(sameBoxes([box], [])).toBe(false);
+    expect(sameBoxes([box], [box, box])).toBe(false);
   });
 });

@@ -59,22 +59,24 @@ export async function createNoiseTexture(pause: Pause): Promise<DataTexture> {
  * Relief for lighting, taken from the noise texture. r: its fourth channel, g and b: the slope of
  * that across and along, in heights per repeat, a: its ridges.
  */
-export function createReliefTexture(noise: DataTexture): DataTexture {
+export async function createReliefTexture(noise: DataTexture, pause: Pause): Promise<DataTexture> {
   const size = noise.image.width;
   const from = noise.image.data as Uint8Array;
-  const data = new Float32Array(size * size * 4);
+  const data = new Uint16Array(size * size * 4);
+  const half = DataUtils.toHalfFloat;
   const height = (x: number, y: number) =>
     (from[((y & (size - 1)) * size + (x & (size - 1))) * 4 + 3] as number) / 255;
   for (let y = 0; y < size; y++) {
     for (let x = 0; x < size; x++) {
       const i = (y * size + x) * 4;
-      data[i] = height(x, y);
-      data[i + 1] = ((height(x + 1, y) - height(x - 1, y)) * size) / 2;
-      data[i + 2] = ((height(x, y + 1) - height(x, y - 1)) * size) / 2;
-      data[i + 3] = (from[i + 1] as number) / 255;
+      data[i] = half(height(x, y));
+      data[i + 1] = half(((height(x + 1, y) - height(x - 1, y)) * size) / 2);
+      data[i + 2] = half(((height(x, y + 1) - height(x, y - 1)) * size) / 2);
+      data[i + 3] = half((from[i + 1] as number) / 255);
     }
+    if (y % 16 === 0) await pause();
   }
-  return repeating(Uint16Array.from(data, DataUtils.toHalfFloat), size, HalfFloatType);
+  return repeating(data, size, HalfFloatType);
 }
 
 /** Close-up heights. r: broken rock, g: grass, b: tarmac grit, a: gravel. */

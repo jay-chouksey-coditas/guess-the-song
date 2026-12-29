@@ -15,7 +15,7 @@ import {
 } from 'three';
 import { inAir } from './atmosphere';
 import { ROAD_LENGTH, roadPoint, towardsValley } from './road';
-import { painted } from './textures';
+import { type Pause, painted } from './textures';
 
 type Point = readonly [across: number, up: number];
 
@@ -120,7 +120,11 @@ function milestone(): Texture {
   });
 }
 
-export function createRoadside(noise: Texture, detail: Texture): Group {
+export async function createRoadside(
+  noise: Texture,
+  detail: Texture,
+  pause: Pause,
+): Promise<Group> {
   const group = new Group();
   const add = (mesh: Mesh, casts = true) => {
     mesh.castShadow = casts;
@@ -144,6 +148,8 @@ export function createRoadside(noise: Texture, detail: Texture): Group {
   );
   add(new Mesh(surface, tarmac(noise, detail)), false);
 
+  await pause();
+
   // Barrier: a pressed steel W between posts, facing the road.
   const beam: Point[] = [
     [5.13, 0.44],
@@ -160,8 +166,9 @@ export function createRoadside(noise: Texture, detail: Texture): Group {
     'steel',
   );
   add(new Mesh(pulled(beam, 1.5), steel));
+  await pause();
 
-  const place = (
+  const place = async (
     geometry: BufferGeometry,
     material: MeshStandardMaterial,
     gap: number,
@@ -181,9 +188,10 @@ export function createRoadside(noise: Texture, detail: Texture): Group {
       mesh.setMatrixAt(i, new Matrix4().compose(position, turn, one));
     }
     add(mesh);
+    await pause();
   };
-  place(new BoxGeometry(0.09, 1.3, 0.14), steel, 3, 5.2, 0.15);
-  place(
+  await place(new BoxGeometry(0.09, 1.3, 0.14), steel, 3, 5.2, 0.15);
+  await place(
     new BoxGeometry(0.02, 0.09, 0.07),
     inAir(
       new MeshStandardMaterial({ color: 0xff7a18, emissive: 0x6a2400, roughness: 0.3 }),
@@ -214,11 +222,13 @@ export function createRoadside(noise: Texture, detail: Texture): Group {
     ),
   );
 
+  await pause();
+
   // Milestones.
   const face = inAir(new MeshStandardMaterial({ map: milestone(), roughness: 0.8 }), 'plain');
   const top = new CylinderGeometry(0.24, 0.24, 0.14, 20, 1, false, 0, Math.PI).rotateX(Math.PI / 2);
-  place(new BoxGeometry(0.48, 0.62, 0.14), face, 190, -6.7, 0.35);
-  place(
+  await place(new BoxGeometry(0.48, 0.62, 0.14), face, 190, -6.7, 0.35);
+  await place(
     top.rotateZ(Math.PI / 2),
     inAir(new MeshStandardMaterial({ color: 0xe2a712, roughness: 0.8 }), 'plain'),
     190,

@@ -40,6 +40,7 @@ import {
 } from './busPaint';
 import { clamp, mix, random } from './noise';
 import { LANE, roadPoint } from './road';
+import type { Pause } from './textures';
 
 export const WHEEL_RADIUS = 0.5;
 const UP = new Vector3(0, 1, 0);
@@ -214,7 +215,7 @@ class Parts {
 const BLACK = 0x17181a;
 const STEEL = 0xc4c8cb;
 
-function fittings(solid: Parts, chrome: Parts, lamps: Parts) {
+function* fittings(solid: Parts, chrome: Parts, lamps: Parts): Generator<void> {
   const v = (x: number, y: number, z: number) => new Vector3(x, y, z);
   const onFront = (x: number, y: number) => {
     const half = HALF_WIDTH - 0.36;
@@ -259,6 +260,7 @@ function fittings(solid: Parts, chrome: Parts, lamps: Parts) {
     }
   }
 
+  yield;
   // Lamps.
   for (const side of [-1, 1]) {
     for (const [x, y, radius] of [
@@ -297,6 +299,7 @@ function fittings(solid: Parts, chrome: Parts, lamps: Parts) {
       solid.add(new RoundedBoxGeometry(0.1, 0.035, 0.05, 2, 0.015), 0xffa01e, side * x, 3.21, 4.98);
     }
 
+    yield;
     // Mirrors on bent arms.
     const arm = [v(1.1, 2.9, 5.05), v(1.42, 2.95, 5.52), v(1.5, 2.72, 5.68), v(1.5, 2.5, 5.68)].map(
       (p) => v(p.x * side, p.y, p.z),
@@ -318,6 +321,7 @@ function fittings(solid: Parts, chrome: Parts, lamps: Parts) {
     // Door and tank handles.
     chrome.add(new BoxGeometry(0.02, 0.03, 0.2), STEEL, side * 1.262, 0.96, 0.65);
   }
+  yield;
   // Bumper lip.
   for (let i = 0; i < 12; i++) {
     const x1 = mix(-1.08, 1.08, i / 12);
@@ -330,6 +334,7 @@ function fittings(solid: Parts, chrome: Parts, lamps: Parts) {
     );
   }
 
+  yield;
   // A marigold garland for the road.
   for (let i = 0; i <= 52; i++) {
     const x = mix(-1.0, 1.0, i / 52);
@@ -342,8 +347,10 @@ function fittings(solid: Parts, chrome: Parts, lamps: Parts) {
       y,
       onFront(x, y) + 0.03,
     );
+    if (i % 8 === 7) yield;
   }
 
+  yield;
   // Air conditioner.
   solid.add(new RoundedBoxGeometry(1.75, 0.24, 2.0, 4, 0.09), 0xe6ddca, 0, 3.42, 2.7);
   for (const side of [-1, 1]) {
@@ -351,6 +358,7 @@ function fittings(solid: Parts, chrome: Parts, lamps: Parts) {
     solid.add(new CylinderGeometry(0.07, 0.07, 0.03, 16), 0x8b8d8f, side * 0.42, 3.55, 2.7);
   }
 
+  yield;
   // Roof rack.
   const [back, front] = [-4.75, 1.35];
   const railY = 3.62;
@@ -365,6 +373,7 @@ function fittings(solid: Parts, chrome: Parts, lamps: Parts) {
   for (let z = back; z <= front; z += 0.5)
     chrome.bar(v(-0.98, 3.4, z), v(0.98, 3.4, z), 0.012, STEEL);
 
+  yield;
   // Luggage, packed in rows.
   const next = random(8);
   const colours = [0x7a2f2a, 0x2f4a63, 0x5a4a2e, 0x34553d, 0x8a6a35, 0x3a3a40, 0x6b3a55, 0x9a8f7c];
@@ -409,8 +418,10 @@ function fittings(solid: Parts, chrome: Parts, lamps: Parts) {
         }
       }
       x += wide + 0.02;
+      yield;
     }
   }
+  yield;
   // A tarpaulin over the front of the load, and the spare wheel.
   const tarp = new RoundedBoxGeometry(1.84, 0.46, 1.0, 10, 0.12);
   const p = tarp.getAttribute('position');
@@ -433,6 +444,7 @@ function fittings(solid: Parts, chrome: Parts, lamps: Parts) {
     new Euler(Math.PI / 2, 0, 0),
   );
 
+  yield;
   // Ladder to the rack.
   for (const x of [0.62, 0.95]) chrome.bar(v(x, 1.0, -5.68), v(x, 3.55, -5.55), 0.016, STEEL);
   for (let y = 1.2; y < 3.4; y += 0.3)
@@ -520,7 +532,10 @@ function wheelParts(): { rubber: Parts; metal: Parts } {
   return { rubber, metal };
 }
 
-export function createBus(): { object: Object3D; update(distance: number, dt: number): void } {
+type Bus = { object: Object3D; update(distance: number, dt: number): void };
+
+/** Builds the bus. It yields between pieces of work, for those who cannot wait for all of it. */
+function* build(): Generator<void, Bus> {
   const object = new Group();
   const lane = new Group();
   lane.position.x = LANE;
@@ -559,6 +574,7 @@ export function createBus(): { object: Object3D; update(distance: number, dt: nu
       lacquer(paintFront()),
     ),
   );
+  yield;
   add(
     body,
     new Mesh(
@@ -566,6 +582,7 @@ export function createBus(): { object: Object3D; update(distance: number, dt: nu
       lacquer(paintSide(false), true),
     ),
   );
+  yield;
   add(
     body,
     new Mesh(
@@ -573,6 +590,7 @@ export function createBus(): { object: Object3D; update(distance: number, dt: nu
       lacquer(paintBack()),
     ),
   );
+  yield;
   add(
     body,
     new Mesh(
@@ -580,6 +598,7 @@ export function createBus(): { object: Object3D; update(distance: number, dt: nu
       lacquer(paintSide(true), true),
     ),
   );
+  yield;
   add(
     body,
     new Mesh(roof(), inAir(new MeshStandardMaterial({ color: 0xd9cfb9, roughness: 0.6 }), 'plain')),
@@ -588,14 +607,17 @@ export function createBus(): { object: Object3D; update(distance: number, dt: nu
   const solid = new Parts();
   const chrome = new Parts();
   const lamps = new Parts();
-  fittings(solid, chrome, lamps);
+  yield;
+  yield* fittings(solid, chrome, lamps);
   const plain = inAir(new MeshStandardMaterial({ vertexColors: true, roughness: 0.62 }), 'plain');
   const shiny = inAir(
     new MeshStandardMaterial({ vertexColors: true, roughness: 0.22, metalness: 0.9 }),
     'plain',
   );
   add(body, solid.mesh(plain));
+  yield;
   add(body, chrome.mesh(shiny));
+  yield;
   add(
     body,
     lamps.mesh(
@@ -629,7 +651,9 @@ export function createBus(): { object: Object3D; update(distance: number, dt: nu
     new MeshStandardMaterial({ vertexColors: true, roughness: 0.38, metalness: 0.7 }),
     'plain',
   );
+  yield;
   const parts = wheelParts();
+  yield;
   const tyre = parts.rubber.mesh(rubber).geometry;
   const disc = parts.metal.mesh(rim).geometry;
   const wheels: Group[] = [];
@@ -680,4 +704,21 @@ export function createBus(): { object: Object3D; update(distance: number, dt: nu
       body.rotation.x = Math.sin(distance * 0.61) * 0.0025;
     },
   };
+}
+
+export function createBus(): Bus {
+  const steps = build();
+  let step = steps.next();
+  while (!step.done) step = steps.next();
+  return step.value;
+}
+
+export async function createBusInSteps(pause: Pause): Promise<Bus> {
+  const steps = build();
+  let step = steps.next();
+  while (!step.done) {
+    await pause();
+    step = steps.next();
+  }
+  return step.value;
 }

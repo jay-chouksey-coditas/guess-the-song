@@ -1,6 +1,6 @@
 /** The scenery behind the screens. A painted sky stands in until, or unless, the 3D scene is up. */
 import { useEffect, useRef, useState } from 'react';
-import { chooseQuality, hasWebGL, isMobile } from './quality';
+import { chooseQuality, hasWebGL, isMobile, rememberSlow, wasSlow } from './quality';
 import type { World } from './world';
 
 type Props = { mode: 'drive' | 'idle' };
@@ -17,7 +17,12 @@ export function Scene({ mode }: Props) {
   }, [mode]);
 
   useEffect(() => {
-    const quality = chooseQuality({ webgl: hasWebGL(), avgFrameMs: 0, mobile: isMobile() });
+    const quality = chooseQuality({
+      webgl: hasWebGL(),
+      avgFrameMs: 0,
+      mobile: isMobile(),
+      knownSlow: wasSlow(),
+    });
     const box = holder.current;
     if (quality === 'none' || !box) return;
     // A canvas whose context was given up cannot get another, so each run has its own.
@@ -31,6 +36,7 @@ export function Scene({ mode }: Props) {
           low: quality === 'low',
           still: matchMedia('(prefers-reduced-motion: reduce)').matches,
           signal: closing.signal,
+          onSlow: rememberSlow,
           onLost: () => setShown(false),
         });
       })

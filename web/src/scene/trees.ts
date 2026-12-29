@@ -32,6 +32,7 @@ import { mix, noise, random, smoothstep } from './noise';
 import { acrossRoad, ROAD_LENGTH, roadHeight, roadPoint, roadRadius } from './road';
 import { terrainHeight } from './terrain';
 import { type Pause, painted } from './textures';
+import { compileFor } from './warmup';
 
 const UP = new Vector3(0, 1, 0);
 
@@ -327,7 +328,11 @@ type Placed = {
 };
 
 /** Photographs each kind of tree, side on, into one picture. */
-function photograph(renderer: WebGLRenderer, kinds: Kind[], atlas: Texture): WebGLRenderTarget {
+async function photograph(
+  renderer: WebGLRenderer,
+  kinds: Kind[],
+  atlas: Texture,
+): Promise<WebGLRenderTarget> {
   const wide = 128;
   const high = 256;
   const target = new WebGLRenderTarget(wide * kinds.length, high, {
@@ -343,6 +348,10 @@ function photograph(renderer: WebGLRenderer, kinds: Kind[], atlas: Texture): Web
     alphaTest: 0.4,
     side: DoubleSide,
   });
+  const sample = new Mesh(kinds[0]?.geometry, material);
+  scene.add(sample);
+  await compileFor(renderer, scene);
+  scene.remove(sample);
   const before = renderer.getClearColor(new Color());
   const alpha = renderer.getClearAlpha();
   renderer.setClearColor(0x141c0c, 0);
@@ -429,15 +438,19 @@ export async function createPlants(
   const group = new Group();
   const next = random(2024);
   const atlas = plantAtlas();
-  const kinds: Kind[] = [
-    { geometry: conifer(3, 13, 3.3), height: 13.7, width: 7.6 },
-    { geometry: conifer(8, 10, 3.1), height: 10.7, width: 7.4 },
-    { geometry: conifer(21, 15.5, 3.0), height: 16.2, width: 7.0 },
-    { geometry: leafy(5, 8, 3.5, true), height: 8.6, width: 8.6 },
-    { geometry: leafy(6, 1.9, 1.5, false), height: 2, width: 3.4 },
-  ];
   await pause();
-  const pictures = photograph(renderer, kinds, atlas);
+  const kinds: Kind[] = [];
+  for (const [grow, height, width] of [
+    [() => conifer(3, 13, 3.3), 13.7, 7.6],
+    [() => conifer(8, 10, 3.1), 10.7, 7.4],
+    [() => conifer(21, 15.5, 3.0), 16.2, 7.0],
+    [() => leafy(5, 8, 3.5, true), 8.6, 8.6],
+    [() => leafy(6, 1.9, 1.5, false), 2, 3.4],
+  ] as const) {
+    kinds.push({ geometry: grow(), height, width });
+    await pause();
+  }
+  const pictures = await photograph(renderer, kinds, atlas);
   const picture = pictureMaterial(pictures.texture, kinds.length);
   const leaves = inAir(
     new MeshStandardMaterial({
@@ -566,26 +579,38 @@ export async function createPlants(
       const [x, z] = spot(8.5, i % 2 ? 170 : 120, i % 2 ? 1 : -1);
       const tree = grow(x, z, 1, true);
       if (tree) trees.push(tree);
+      if (i % 20 === 19) await pause();
     }
-    const small = (count: number, from: number, to: number, size: () => number, sink: number) =>
-      Array.from({ length: count }, (): Placed => {
+    const small = async (
+      count: number,
+      from: number,
+      to: number,
+      size: () => number,
+      sink: number,
+    ) => {
+      const items: Placed[] = [];
+      for (let i = 0; i < count; i++) {
+        if (i % 40 === 39) await pause();
         const [x, z] = spot(from, to, next() < 0.6 ? -1 : 1);
         const scale = size();
         const at = new Vector3(x, terrainHeight(x, z) - sink * scale, z);
         const color = new Color().setHSL(mix(0.1, 0.2, next()), 0.2, mix(0.6, 0.95, next()));
-        return {
+        items.push({
           across: 0,
           kind: 0,
           at,
           scale,
           color,
           matrix: place(at, new Vector3(scale * mix(0.8, 1.3, next()), scale, scale)),
-        };
-      });
+        });
+      }
+      return items;
+    };
 
     const beside = trees.filter((tree) => tree.across < MODEL_DEPTH);
     addPictures(trees.filter((tree) => tree.across >= MODEL_DEPTH));
     const models = new Group();
+    await pause();
     kinds.forEach((kind, k) => {
       const mine = beside.filter((tree) => tree.kind === k);
       const casting = mine.filter((tree) => tree.across < SHADOW_DEPTH);
@@ -596,18 +621,20 @@ export async function createPlants(
       quiet.castShadow = false;
       models.add(quiet);
     });
+    await pause();
     const lawn = addModels(
       grass,
       leaves,
-      small(tufts, 6.6, 34, () => mix(0.5, 1.35, next()), 0.05),
+      await small(tufts, 6.6, 34, () => mix(0.5, 1.35, next()), 0.05),
     );
     lawn.castShadow = false;
     models.add(lawn);
+    await pause();
     models.add(
       addModels(
         rock,
         stone,
-        small(low ? 5 : 16, 7.6, 60, () => 0.18 + next() ** 4 * 1.9, 0.3),
+        await small(low ? 5 : 16, 7.6, 60, () => 0.18 + next() ** 4 * 1.9, 0.3),
       ),
     );
     group.add(models);
@@ -632,6 +659,7 @@ export async function createPlants(
       if (i % 200 === 0) await pause();
     }
     addPictures(trees);
+    await pause();
   }
 
   return {

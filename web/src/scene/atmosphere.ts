@@ -83,10 +83,11 @@ export function leafLight(shader: Shader) {
 
 /** The sky dome. With `horizon` it also draws dark hills all round, for reflections. */
 export function createSky(noise: Texture, horizon = false) {
+  const uTime = { value: 0 };
   const material = new ShaderMaterial({
     side: BackSide,
     depthWrite: false,
-    uniforms: { tNoise: { value: noise }, uTime: { value: 0 } },
+    uniforms: { tNoise: { value: noise }, uTime },
     vertexShader: /* glsl */ `
       varying vec3 vDir;
       void main() {
@@ -140,5 +141,5 @@ export function createSky(noise: Texture, horizon = false) {
   const mesh = new Mesh(new SphereGeometry(1, 32, 24), material);
   mesh.frustumCulled = false;
   mesh.renderOrder = 10;
-  return { mesh, material };
+  return { mesh, material, uTime };
 }

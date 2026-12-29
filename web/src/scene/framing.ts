@@ -9,6 +9,12 @@ export const BUS_ASPECT = 1.6;
 const MARGIN = 10;
 const MIN_WIDTH = 130;
 
+export const sameBoxes = (a: readonly Box[], b: readonly Box[]) =>
+  a.length === b.length &&
+  a.every((box, i) =>
+    (['left', 'right', 'top', 'bottom'] as const).every((edge) => box[edge] === b[i]?.[edge]),
+  );
+
 export function frameBus(view: Size, cards: readonly Box[]): Shot {
   const largest = Math.max(view.width * 0.46, Math.min(view.width, 420));
   let best: Shot = {
