@@ -1,7 +1,8 @@
 /**
  * Checks every song against Apple and YouTube: `pnpm songs:check`.
- * Prints what each id points to, and exits 1 if any preview or video is missing
- * or a video does not come from a label's own channel.
+ * Prints what each id points to. A song with an empty youtubeId has no video yet:
+ * it is counted, not failed. Exits 1 if a preview is missing, or a video that is
+ * named cannot be verified as coming from a label's own channel.
  */
 import { loadCatalog, type Song } from '../server/songs/catalog.js';
 
@@ -36,26 +37,39 @@ async function checkPreview(song: Song): Promise<string> {
 
 async function checkVideo(song: Song): Promise<{ title: string; channel: string }> {
   const video = `https://www.youtube.com/watch?v=${song.youtubeId}`;
-  const { title, author_name } = await getJson<{ title: string; author_name: string }>(
-    `https://www.youtube.com/oembed?format=json&url=${encodeURIComponent(video)}`,
-  );
-  if (!OFFICIAL_CHANNELS.has(author_name)) throw new Error(`unofficial channel: ${author_name}`);
-  return { title, channel: author_name };
+  let oembed: { title: string; author_name: string };
+  try {
+    oembed = await getJson(
+      `https://www.youtube.com/oembed?format=json&url=${encodeURIComponent(video)}`,
+    );
+  } catch (error) {
+    // fetch() throws a TypeError or a timeout when it gets no answer at all.
+    const { name, message } = error as Error;
+    if (name !== 'TypeError' && name !== 'TimeoutError') throw error;
+    throw new Error(`YouTube unreachable, video ${song.youtubeId} not verified (${message})`);
+  }
+  if (!OFFICIAL_CHANNELS.has(oembed.author_name)) {
+    throw new Error(`unofficial channel: ${oembed.author_name}`);
+  }
+  return { title: oembed.title, channel: oembed.author_name };
 }
 
 const catalog = loadCatalog();
 let failures = 0;
+let withoutVideo = 0;
 for (const [index, song] of catalog.entries()) {
   if (index > 0) await sleep(APPLE_GAP_MS);
+  if (!song.youtubeId) withoutVideo += 1;
   try {
     const track = await checkPreview(song);
-    const video = await checkVideo(song);
-    console.log(`ok   ${song.title} | ${video.channel} | Apple: ${track} | video: ${video.title}`);
+    const video = song.youtubeId ? await checkVideo(song) : undefined;
+    const shown = video ? `${video.channel} | video: ${video.title}` : 'no video';
+    console.log(`ok   ${song.title} | Apple: ${track} | ${shown}`);
   } catch (error) {
     failures += 1;
     console.log(`FAIL ${song.title}: ${(error as Error).message}`);
   }
 }
-console.log(`${catalog.length} songs checked, ${failures} failed`);
+console.log(`${catalog.length} songs checked, ${failures} failed, ${withoutVideo} without a video`);
 // An empty catalog has nothing wrong in it, but it is not a pass.
 process.exitCode = failures > 0 || catalog.length === 0 ? 1 : 0;

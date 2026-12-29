@@ -22,10 +22,15 @@ describe('catalog', () => {
     expect(catalog.length).toBeGreaterThanOrEqual(100);
   });
 
-  it.each(['id', 'title', 'appleTrackId', 'youtubeId'] as const)('has a unique %s', (key) => {
+  it.each(['id', 'title', 'appleTrackId'] as const)('has a unique %s', (key) => {
     // Titles differ by more than case and punctuation; ids are compared exactly.
     const values = catalog.map((song) => (key === 'title' ? squash(song.title) : song[key]));
     expect(new Set(values).size).toBe(catalog.length);
+  });
+
+  it('never gives two songs the same video', () => {
+    const videos = catalog.map((song) => song.youtubeId).filter((id) => id !== '');
+    expect(new Set(videos).size).toBe(videos.length);
   });
 
   it('has complete entries', () => {
@@ -39,7 +44,8 @@ describe('catalog', () => {
       expect(song.year, song.title).toBeGreaterThanOrEqual(1950);
       expect(song.year, song.title).toBeLessThanOrEqual(2026);
       expect(Number.isInteger(song.appleTrackId) && song.appleTrackId > 0, song.title).toBe(true);
-      expect(song.youtubeId, song.title).toMatch(/^[A-Za-z0-9_-]{11}$/);
+      // Empty means there is no video yet.
+      expect(song.youtubeId, song.title).toMatch(/^([A-Za-z0-9_-]{11})?$/);
     }
   });
 

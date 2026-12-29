@@ -7,6 +7,7 @@ export type Song = {
   film: string;
   year: number;
   appleTrackId: number;
+  /** Empty when there is no verified video. */
   youtubeId: string;
 };
 
