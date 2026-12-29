@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { loadConfig } from './config.js';
+import { listenHost, loadConfig } from './config.js';
 
 describe('loadConfig', () => {
   it('defaults to port 3000 and no database', () => {
@@ -24,5 +24,15 @@ describe('loadConfig with blank values', () => {
       port: 3000,
       databaseUrl: undefined,
     });
+  });
+});
+
+describe('listenHost', () => {
+  it('listens on this machine only off the lab', () => {
+    expect(listenHost({})).toBe('127.0.0.1');
+  });
+
+  it.each(['prod', 'uat', ''])('listens everywhere when LAB_ENV is %j', (LAB_ENV) => {
+    expect(listenHost({ LAB_ENV })).toBe('0.0.0.0');
   });
 });

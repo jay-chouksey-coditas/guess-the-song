@@ -13,8 +13,6 @@ declare module 'fastify' {
 }
 
 const ISSUER = 'https://potato.coditas.org';
-const SESSION = 'session';
-const LOGIN = 'login';
 const SESSION_SECONDS = 7 * 24 * 60 * 60;
 const LOGIN_SECONDS = 10 * 60;
 
@@ -44,6 +42,11 @@ export async function registerAuth(app: FastifyInstance, { env, discoverOidc }: 
   const onLab = env.LAB_ENV !== undefined;
   const baseUrl = (env.LAB_URL || `http://localhost:${loadConfig(env).port}`).replace(/\/+$/, '');
   const redirectUri = `${baseUrl}/auth/callback`;
+  // `__Host-` stops another *.coditas.net app from setting our cookies. Browsers
+  // accept it only with Secure and Path=/, when setting and when clearing.
+  const SESSION = onLab ? '__Host-session' : 'session';
+  const LOGIN = onLab ? '__Host-login' : 'login';
+  const loginPath = onLab ? '/' : '/auth';
   const cookieOptions: CookieSerializeOptions = {
     httpOnly: true,
     sameSite: 'lax',
@@ -135,7 +138,7 @@ export async function registerAuth(app: FastifyInstance, { env, discoverOidc }: 
       nonce: client.randomNonce(),
       verifier: client.randomPKCECodeVerifier(),
     };
-    writeCookie(reply, LOGIN, '/auth', LOGIN_SECONDS, login);
+    writeCookie(reply, LOGIN, loginPath, LOGIN_SECONDS, login);
     const url = client.buildAuthorizationUrl(config, {
       redirect_uri: redirectUri,
       scope: 'openid profile email',
@@ -149,7 +152,7 @@ export async function registerAuth(app: FastifyInstance, { env, discoverOidc }: 
 
   app.get('/auth/callback', async (request, reply) => {
     const login = readCookie(request, LOGIN) as Login | undefined;
-    reply.clearCookie(LOGIN, { path: '/auth' });
+    reply.clearCookie(LOGIN, { ...cookieOptions, path: loginPath });
     if (!configured || !login?.state) {
       return reply.code(400).send({ error: 'Sign-in expired. Start again at /auth/login.' });
     }
@@ -184,7 +187,7 @@ export async function registerAuth(app: FastifyInstance, { env, discoverOidc }: 
   });
 
   app.get('/auth/logout', async (_request, reply) => {
-    reply.clearCookie(SESSION, { path: '/' });
+    reply.clearCookie(SESSION, { ...cookieOptions, path: '/' });
     return reply.redirect('/');
   });
 

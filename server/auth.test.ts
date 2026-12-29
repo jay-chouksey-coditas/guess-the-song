@@ -82,7 +82,7 @@ async function startLogin(app: FastifyInstance, potato: ReturnType<typeof fakePo
     res,
     authorize,
     state: authorize.searchParams.get('state') ?? '',
-    cookies: { login: cookie(res, 'login')?.value ?? '' },
+    cookies: { '__Host-login': cookie(res, '__Host-login')?.value ?? '' },
   };
 }
 
@@ -147,13 +147,13 @@ describe('who is signed in', () => {
 
   it('a tampered session cookie is 401', async () => {
     const { app, res } = await signIn();
-    const value = cookie(res, 'session')?.value ?? '';
+    const value = cookie(res, '__Host-session')?.value ?? '';
     const [, signature] = value.split('.');
     const forged = Buffer.from(
       JSON.stringify({ email: 'boss@coditas.com', name: 'Boss', exp: Date.now() + 60_000 }),
     ).toString('base64url');
     for (const session of [`${forged}.${signature}`, `${value}x`, forged]) {
-      const me = await app.inject({ url: '/api/me', cookies: { session } });
+      const me = await app.inject({ url: '/api/me', cookies: { '__Host-session': session } });
       expect(me.statusCode).toBe(401);
     }
   });
@@ -167,7 +167,7 @@ describe('who is signed in', () => {
     const app = await build();
     await app.ready();
     const session = app.signCookie(Buffer.from(JSON.stringify(payload)).toString('base64url'));
-    const res = await app.inject({ url: '/api/me', cookies: { session } });
+    const res = await app.inject({ url: '/api/me', cookies: { '__Host-session': session } });
     expect(res.statusCode).toBe(401);
   });
 });
@@ -189,8 +189,13 @@ describe('potato login', () => {
       state: expect.any(String),
       nonce: expect.any(String),
     });
-    expect(cookies.login).not.toBe('');
-    expect(cookie(res, 'login')).toMatchObject({ httpOnly: true, sameSite: 'Lax', secure: true });
+    expect(cookies['__Host-login']).not.toBe('');
+    expect(cookie(res, '__Host-login')).toMatchObject({
+      httpOnly: true,
+      sameSite: 'Lax',
+      secure: true,
+      path: '/',
+    });
   });
 
   it('redirects back to localhost, without Secure cookies, off the lab', async () => {
@@ -198,6 +203,7 @@ describe('potato login', () => {
     const app = await build({ env: { PORT: '4100' }, discoverOidc: potato.discoverOidc });
     const { res, authorize } = await startLogin(app, potato);
     expect(authorize.searchParams.get('redirect_uri')).toBe('http://localhost:4100/auth/callback');
+    expect(cookie(res, 'login')).toMatchObject({ path: '/auth' });
     expect(cookie(res, 'login')?.secure).toBeFalsy();
   });
 
@@ -205,13 +211,13 @@ describe('potato login', () => {
     const { app, potato, login, res } = await signIn();
     expect(res.statusCode).toBe(302);
     expect(res.headers.location).toBe('/');
-    expect(cookie(res, 'session')).toMatchObject({
+    expect(cookie(res, '__Host-session')).toMatchObject({
       httpOnly: true,
       sameSite: 'Lax',
       secure: true,
       path: '/',
     });
-    expect(cookie(res, 'login')?.value).toBe('');
+    expect(cookie(res, '__Host-login')).toMatchObject({ value: '', secure: true, path: '/' });
 
     const [token] = potato.tokenRequests;
     expect(token?.get('redirect_uri')).toBe(`${LAB.LAB_URL}/auth/callback`);
@@ -222,7 +228,7 @@ describe('potato login', () => {
 
     const me = await app.inject({
       url: '/api/me',
-      cookies: { session: cookie(res, 'session')?.value ?? '' },
+      cookies: { '__Host-session': cookie(res, '__Host-session')?.value ?? '' },
     });
     expect(me.json()).toEqual({ email: 'asha.rao@coditas.com', name: 'Asha Rao' });
   });
@@ -235,7 +241,7 @@ describe('potato login', () => {
   ])('refuses %s', async (_label, claims) => {
     const { res } = await signIn(claims);
     expect(res.statusCode).toBe(403);
-    expect(cookie(res, 'session')).toBeUndefined();
+    expect(cookie(res, '__Host-session')).toBeUndefined();
   });
 
   it.each([
@@ -246,7 +252,7 @@ describe('potato login', () => {
   ])('refuses an ID token with %s', async (_label, claims) => {
     const { res } = await signIn(claims);
     expect(res.statusCode).toBe(401);
-    expect(cookie(res, 'session')).toBeUndefined();
+    expect(cookie(res, '__Host-session')).toBeUndefined();
   });
 
   it('refuses a callback whose state does not match', async () => {
@@ -255,7 +261,7 @@ describe('potato login', () => {
     const { cookies } = await startLogin(app, potato);
     const res = await app.inject({ url: '/auth/callback?code=abc&state=wrong', cookies });
     expect(res.statusCode).toBe(401);
-    expect(cookie(res, 'session')).toBeUndefined();
+    expect(cookie(res, '__Host-session')).toBeUndefined();
     expect(potato.tokenRequests).toHaveLength(0);
   });
 
@@ -271,7 +277,14 @@ describe('potato login', () => {
     const app = await build();
     const res = await app.inject({ url: '/auth/logout' });
     expect(res.statusCode).toBe(302);
+    expect(cookie(res, '__Host-session')).toMatchObject({ value: '', secure: true, path: '/' });
+  });
+
+  it('uses plain cookie names off the lab, also when clearing', async () => {
+    const app = await build({ env: {} });
+    const res = await app.inject({ url: '/auth/logout' });
     expect(cookie(res, 'session')).toMatchObject({ value: '', path: '/' });
+    expect(cookie(res, 'session')?.secure).toBeFalsy();
   });
 
   it('is 503 when Potato is not configured', async () => {

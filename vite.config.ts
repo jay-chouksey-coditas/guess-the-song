@@ -2,7 +2,7 @@ import { fileURLToPath } from 'node:url';
 import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vitest/config';
 
-const backend = 'http://localhost:3000';
+const backend = 'http://127.0.0.1:3000';
 
 export default defineConfig({
   root: 'web',

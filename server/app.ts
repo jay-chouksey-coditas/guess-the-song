@@ -5,8 +5,13 @@ import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
 import { type AuthOptions, registerAuth } from './auth.js';
 import { loadConfig } from './config.js';
 import { createDb, createPool, type Db, databaseRequired } from './db/client.js';
+import { saveRound } from './db/results.js';
+import { createRooms } from './game/rooms.js';
 import { registerLeaderboardRoutes } from './routes/leaderboard.js';
 import { registerSongRoutes } from './routes/songs.js';
+import { registerRoomRoutes } from './routes/ws.js';
+import { loadCatalog } from './songs/catalog.js';
+import { createPreviewLookup, type PreviewLookup } from './songs/preview.js';
 
 export type AppDeps = {
   /** Replaces the database built from DATABASE_URL. */
@@ -20,6 +25,8 @@ export type AppDeps = {
   /** Settings; process.env unless a test replaces them. */
   env?: NodeJS.ProcessEnv;
   discoverOidc?: AuthOptions['discoverOidc'];
+  /** Replaces the lookup at Apple. */
+  previews?: PreviewLookup;
 };
 
 export async function buildApp(deps: AppDeps = {}): Promise<FastifyInstance> {
@@ -33,6 +40,14 @@ export async function buildApp(deps: AppDeps = {}): Promise<FastifyInstance> {
   await registerAuth(app, { env, discoverOidc: deps.discoverOidc });
   registerSongRoutes(app);
   registerLeaderboardRoutes(app, db);
+  const rooms = createRooms({
+    catalog: loadCatalog(),
+    previews: deps.previews ?? createPreviewLookup(),
+    saveRound: (result) => saveRound(db, result),
+    log: app.log,
+  });
+  app.addHook('onClose', async () => rooms.close());
+  await registerRoomRoutes(app, rooms, env);
 
   app.get('/health', async (request, reply) => {
     try {

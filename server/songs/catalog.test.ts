@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { buildApp } from '../app.js';
 import { loadCatalog, pickSongs, type Song } from './catalog.js';
 import { fold, isCorrectGuess } from './match.js';
-import { getPreviewUrl } from './preview.js';
+import { createPreviewLookup } from './preview.js';
 
 const catalog = loadCatalog();
 const squash = (text: string) => text.toLowerCase().replace(/[^a-z0-9]/g, '');
@@ -145,37 +145,84 @@ describe('pickSongs', () => {
   });
 });
 
-describe('getPreviewUrl', () => {
-  const song = { appleTrackId: 123 } as Song;
-  const answering = (body: unknown, status = 200) => {
+describe('preview lookup', () => {
+  const songs = [{ appleTrackId: 1 }, { appleTrackId: 2 }, { appleTrackId: 3 }] as Song[];
+  const url = (id: number) => `https://a.example/${id}.m4a`;
+  /** Answers for every id asked, except those in `without`. */
+  function apple(without: number[] = []) {
     const urls: string[] = [];
-    const fetchFn = (async (url: string | URL | Request) => {
-      urls.push(String(url));
-      return Response.json(body, { status });
+    const state = { status: 200, down: false };
+    const fetchFn = (async (input: string | URL | Request) => {
+      urls.push(String(input));
+      if (state.down) throw new Error('offline');
+      const ids = new URL(String(input)).searchParams.get('id')?.split(',').map(Number) ?? [];
+      const results = ids
+        .filter((id) => !without.includes(id))
+        .map((id) => ({ trackId: id, previewUrl: url(id) }));
+      return Response.json({ results }, { status: state.status });
     }) as typeof fetch;
-    return { urls, fetchFn };
-  };
+    return { urls, state, fetchFn };
+  }
 
-  it("returns Apple's preview for the track", async () => {
-    const { urls, fetchFn } = answering({ results: [{ previewUrl: 'https://a.example/p.m4a' }] });
-    expect(await getPreviewUrl(song, fetchFn)).toBe('https://a.example/p.m4a');
-    expect(urls).toEqual(['https://itunes.apple.com/lookup?id=123&country=IN']);
+  it('asks Apple for all the tracks in one request and remembers the answer', async () => {
+    const { urls, fetchFn } = apple([2]);
+    const lookup = createPreviewLookup({ fetchFn });
+    const expected = new Map([
+      [1, url(1)],
+      [3, url(3)],
+    ]);
+    expect(await lookup(songs)).toEqual(expected);
+    expect(await lookup(songs)).toEqual(expected);
+    expect(urls).toEqual(['https://itunes.apple.com/lookup?id=1,2,3&country=IN']);
+  });
+
+  it('asks once when two games start together', async () => {
+    const { urls, fetchFn } = apple();
+    const lookup = createPreviewLookup({ fetchFn });
+    await Promise.all([lookup(songs), lookup(songs)]);
+    expect(urls).toHaveLength(1);
+  });
+
+  it('splits a long list', async () => {
+    const { urls, fetchFn } = apple();
+    const many = Array.from({ length: 320 }, (_, i) => ({ appleTrackId: i + 1 }) as Song);
+    expect((await createPreviewLookup({ fetchFn })(many)).size).toBe(320);
+    expect(urls).toHaveLength(3);
+  });
+
+  it('looks again after six hours, keeping the old answer if Apple fails', async () => {
+    const { urls, state, fetchFn } = apple();
+    let time = 0;
+    const lookup = createPreviewLookup({ fetchFn, now: () => time });
+    await lookup(songs);
+    time = 6 * 60 * 60_000;
+    state.down = true;
+    expect((await lookup(songs)).size).toBe(3);
+    expect(urls).toHaveLength(2);
   });
 
   it.each([
-    ['no track', { results: [] }, 200],
-    ['no preview', { results: [{ trackName: 'x' }] }, 200],
-    ['an error status', { results: [{ previewUrl: 'https://a.example/p.m4a' }] }, 403],
-    ['an unexpected body', null, 200],
-  ])('returns null for %s', async (_label, body, status) => {
-    expect(await getPreviewUrl(song, answering(body, status).fetchFn)).toBeNull();
+    ['an error status', { status: 403, down: false }],
+    ['no answer', { status: 200, down: true }],
+  ])('returns nothing and does not remember %s', async (_label, failure) => {
+    const { state, fetchFn } = apple();
+    const lookup = createPreviewLookup({ fetchFn });
+    Object.assign(state, failure);
+    expect((await lookup(songs)).size).toBe(0);
+    Object.assign(state, { status: 200, down: false });
+    expect((await lookup(songs)).size).toBe(3);
   });
 
-  it('returns null when Apple cannot be reached', async () => {
-    const fetchFn = (async () => {
-      throw new Error('offline');
-    }) as typeof fetch;
-    expect(await getPreviewUrl(song, fetchFn)).toBeNull();
+  it('never asks more than 15 times a minute', async () => {
+    const { urls, state, fetchFn } = apple();
+    let time = 0;
+    const lookup = createPreviewLookup({ fetchFn, now: () => time });
+    state.down = true;
+    for (let i = 0; i < 30; i++) await lookup(songs);
+    expect(urls).toHaveLength(15);
+    time = 60_000;
+    await lookup(songs);
+    expect(urls).toHaveLength(16);
   });
 });
 

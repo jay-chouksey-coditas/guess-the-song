@@ -19,6 +19,8 @@ export type ServerMessage =
   | { type: 'state'; view: PlayerView }
   /** Sent only to the player who guessed. `points` is 0 for a wrong guess. */
   | { type: 'guessResult'; correct: boolean; points: number }
+  /** Sent to the host when the game could not start. */
+  | { type: 'error'; message: string }
   | { type: 'pong'; sent: number; server: number };
 
 export type Phase = 'lobby' | 'countdown' | 'playing' | 'reveal' | 'podium';
