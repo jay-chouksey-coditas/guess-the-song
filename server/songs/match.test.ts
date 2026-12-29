@@ -56,6 +56,21 @@ describe('isCorrectGuess', () => {
     expect(guess('Sajni Ve', sajni)).toBe(true);
   });
 
+  it('accepts another spelling of the same sounds', () => {
+    expect(guess('Tum Hee Ho', tumHiHo)).toBe(true);
+    expect(guess('Saanam', sanam)).toBe(true);
+  });
+
+  it('refuses a spelling that could be either of two songs', () => {
+    const jina = song('Jeena');
+    const other = song('Jina');
+    const both = [jina, other];
+    expect(isCorrectGuess('Jeena', jina, both)).toBe(true);
+    expect(isCorrectGuess('Jina', jina, both)).toBe(false);
+    expect(isCorrectGuess('Jiina', jina, both)).toBe(false);
+    expect(isCorrectGuess('Jiina', other, both)).toBe(false);
+  });
+
   it.each(['', '   ', '!!!', 'a'.repeat(500), `tum hi ho${' '.repeat(491)}`])(
     'refuses %j',
     (text) => {

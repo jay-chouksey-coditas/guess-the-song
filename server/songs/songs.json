@@ -2,7 +2,7 @@
   {
     "id": "mera-joota-hai-japani",
     "title": "Mera Joota Hai Japani",
-    "aliases": [],
+    "aliases": ["Mera Joota"],
     "film": "Shree 420",
     "year": 1955,
     "appleTrackId": 1368273143,
@@ -11,7 +11,7 @@
   {
     "id": "pyar-hua-iqrar-hua",
     "title": "Pyar Hua Iqrar Hua",
-    "aliases": [],
+    "aliases": ["Pyar Hua"],
     "film": "Shree 420",
     "year": 1955,
     "appleTrackId": 1368273140,
@@ -29,7 +29,7 @@
   {
     "id": "mere-sapno-ki-rani",
     "title": "Mere Sapno Ki Rani",
-    "aliases": ["Mere Sapnon Ki Rani"],
+    "aliases": ["Mere Sapnon Ki Rani", "Sapno Ki Rani", "Sapnon Ki Rani"],
     "film": "Aradhana",
     "year": 1969,
     "appleTrackId": 1338718015,
@@ -65,7 +65,7 @@
   {
     "id": "chura-liya-hai-tumne",
     "title": "Chura Liya Hai Tumne",
-    "aliases": ["Chura Liya Hai Tumne Jo Dil Ko"],
+    "aliases": ["Chura Liya Hai Tumne Jo Dil Ko", "Chura Liya", "Chura Liya Hai"],
     "film": "Yaadon Ki Baaraat",
     "year": 1973,
     "appleTrackId": 1337334623,
@@ -92,7 +92,7 @@
   {
     "id": "mehbooba-mehbooba",
     "title": "Mehbooba Mehbooba",
-    "aliases": [],
+    "aliases": ["Mehbooba", "Mehbooba O Mehbooba"],
     "film": "Sholay",
     "year": 1975,
     "appleTrackId": 1443485697,
@@ -101,7 +101,7 @@
   {
     "id": "yeh-dosti",
     "title": "Yeh Dosti",
-    "aliases": ["Yeh Dosti Hum Nahin"],
+    "aliases": ["Yeh Dosti Hum Nahin", "Ye Dosti", "Yeh Dosti Hum Nahi"],
     "film": "Sholay",
     "year": 1975,
     "appleTrackId": 6811026099,
@@ -110,7 +110,7 @@
   {
     "id": "khaike-paan-banaraswala",
     "title": "Khaike Paan Banaraswala",
-    "aliases": ["Khaike Paan Banaras Wala"],
+    "aliases": ["Khaike Paan Banaras Wala", "Khaike Paan", "Khaike Pan Banaras"],
     "film": "Don",
     "year": 1978,
     "appleTrackId": 1337327963,
@@ -137,7 +137,7 @@
   {
     "id": "ek-do-teen",
     "title": "Ek Do Teen",
-    "aliases": ["Ek Do Teen Char"],
+    "aliases": ["Ek Do Teen Char", "1 2 3"],
     "film": "Tezaab",
     "year": 1988,
     "appleTrackId": 1117379334,
@@ -182,7 +182,7 @@
   {
     "id": "baazigar-o-baazigar",
     "title": "Baazigar O Baazigar",
-    "aliases": [],
+    "aliases": ["Baazigar"],
     "film": "Baazigar",
     "year": 1993,
     "appleTrackId": 1125936883,
@@ -200,7 +200,7 @@
   {
     "id": "ye-kaali-kaali-aankhen",
     "title": "Ye Kaali Kaali Aankhen",
-    "aliases": ["Yeh Kaali Kaali Aankhen"],
+    "aliases": ["Yeh Kaali Kaali Aankhen", "Kaali Kaali Aankhen"],
     "film": "Baazigar",
     "year": 1993,
     "appleTrackId": 1125937054,
@@ -209,7 +209,7 @@
   {
     "id": "didi-tera-devar-deewana",
     "title": "Didi Tera Devar Deewana",
-    "aliases": [],
+    "aliases": ["Didi Tera"],
     "film": "Hum Aapke Hain Koun",
     "year": 1994,
     "appleTrackId": 1641853013,
@@ -218,7 +218,7 @@
   {
     "id": "ek-ladki-ko-dekha",
     "title": "Ek Ladki Ko Dekha",
-    "aliases": [],
+    "aliases": ["Ek Ladki Ko Dekha To Aisa Laga"],
     "film": "1942 A Love Story",
     "year": 1994,
     "appleTrackId": 1450857379,
@@ -227,7 +227,7 @@
   {
     "id": "pehla-pehla-pyar",
     "title": "Pehla Pehla Pyar",
-    "aliases": [],
+    "aliases": ["Pehla Pehla Pyar Hai"],
     "film": "Hum Aapke Hain Koun",
     "year": 1994,
     "appleTrackId": 1641853032,
@@ -236,7 +236,7 @@
   {
     "id": "tip-tip-barsa-paani",
     "title": "Tip Tip Barsa Paani",
-    "aliases": [],
+    "aliases": ["Tip Tip Barsa"],
     "film": "Mohra",
     "year": 1994,
     "appleTrackId": 1128665304,
@@ -245,7 +245,7 @@
   {
     "id": "mehndi-laga-ke-rakhna",
     "title": "Mehndi Laga Ke Rakhna",
-    "aliases": [],
+    "aliases": ["Mehendi Laga Ke Rakhna", "Mehndi Laga Ke"],
     "film": "Dilwale Dulhania Le Jayenge",
     "year": 1995,
     "appleTrackId": 1355014850,
@@ -281,7 +281,7 @@
   {
     "id": "chaiyya-chaiyya",
     "title": "Chaiyya Chaiyya",
-    "aliases": [],
+    "aliases": ["Chaiyya", "Chaiyan Chaiyan", "Chal Chaiyya Chaiyya"],
     "film": "Dil Se",
     "year": 1998,
     "appleTrackId": 1130322151,
@@ -308,7 +308,7 @@
   {
     "id": "kuch-kuch-hota-hai",
     "title": "Kuch Kuch Hota Hai",
-    "aliases": [],
+    "aliases": ["Kuch Kuch"],
     "film": "Kuch Kuch Hota Hai",
     "year": 1998,
     "appleTrackId": 300388376,
@@ -425,7 +425,7 @@
   {
     "id": "main-hoon-na",
     "title": "Main Hoon Na",
-    "aliases": [],
+    "aliases": ["Main Hu Na"],
     "film": "Main Hoon Na",
     "year": 2004,
     "appleTrackId": 1120934442,
@@ -434,7 +434,7 @@
   {
     "id": "yeh-jo-des-hai-tera",
     "title": "Yeh Jo Des Hai Tera",
-    "aliases": [],
+    "aliases": ["Ye Jo Des", "Yeh Jo Des"],
     "film": "Swades",
     "year": 2004,
     "appleTrackId": 1120951324,
@@ -443,7 +443,7 @@
   {
     "id": "kajra-re",
     "title": "Kajra Re",
-    "aliases": [],
+    "aliases": ["Kajra Ray", "Kajra Re Kajra Re"],
     "film": "Bunty Aur Babli",
     "year": 2005,
     "appleTrackId": 673539855,
@@ -461,7 +461,7 @@
   {
     "id": "masti-ki-paathshala",
     "title": "Masti Ki Paathshala",
-    "aliases": [],
+    "aliases": ["Paathshala"],
     "film": "Rang De Basanti",
     "year": 2006,
     "appleTrackId": 316981881,
@@ -479,7 +479,7 @@
   {
     "id": "where-s-the-party-tonight",
     "title": "Where's The Party Tonight",
-    "aliases": [],
+    "aliases": ["Where's The Party"],
     "film": "Kabhi Alvida Naa Kehna",
     "year": 2006,
     "appleTrackId": 305752292,
@@ -488,7 +488,7 @@
   {
     "id": "chak-de-india",
     "title": "Chak De India",
-    "aliases": [],
+    "aliases": ["Chak De"],
     "film": "Chak De India",
     "year": 2007,
     "appleTrackId": 673547582,
@@ -497,7 +497,7 @@
   {
     "id": "dard-e-disco",
     "title": "Dard E Disco",
-    "aliases": [],
+    "aliases": ["Dard A Disco"],
     "film": "Om Shanti Om",
     "year": 2007,
     "appleTrackId": 1071079631,
@@ -506,7 +506,7 @@
   {
     "id": "deewangi-deewangi",
     "title": "Deewangi Deewangi",
-    "aliases": [],
+    "aliases": ["Deewangi"],
     "film": "Om Shanti Om",
     "year": 2007,
     "appleTrackId": 1071079640,
@@ -515,7 +515,7 @@
   {
     "id": "mauja-hi-mauja",
     "title": "Mauja Hi Mauja",
-    "aliases": [],
+    "aliases": ["Mauja", "Mauja Mauja"],
     "film": "Jab We Met",
     "year": 2007,
     "appleTrackId": 1134725346,
@@ -524,7 +524,7 @@
   {
     "id": "nagada-nagada",
     "title": "Nagada Nagada",
-    "aliases": [],
+    "aliases": ["Nagada"],
     "film": "Jab We Met",
     "year": 2007,
     "appleTrackId": 1134725349,
@@ -542,7 +542,7 @@
   {
     "id": "haule-haule",
     "title": "Haule Haule",
-    "aliases": [],
+    "aliases": ["Hole Hole"],
     "film": "Rab Ne Bana Di Jodi",
     "year": 2008,
     "appleTrackId": 673596465,
@@ -551,7 +551,7 @@
   {
     "id": "pehli-nazar-mein",
     "title": "Pehli Nazar Mein",
-    "aliases": [],
+    "aliases": ["Pehli Nazar"],
     "film": "Race",
     "year": 2008,
     "appleTrackId": 1537031094,
@@ -560,7 +560,7 @@
   {
     "id": "tujh-mein-rab-dikhta-hai",
     "title": "Tujh Mein Rab Dikhta Hai",
-    "aliases": ["Tujh Mein Rab"],
+    "aliases": ["Tujh Mein Rab", "Tujh Me Rab", "Tujh Mai Rab", "Rab Dikhta Hai"],
     "film": "Rab Ne Bana Di Jodi",
     "year": 2008,
     "appleTrackId": 673596462,
@@ -578,7 +578,7 @@
   {
     "id": "all-izz-well",
     "title": "All Izz Well",
-    "aliases": ["Aal Izz Well"],
+    "aliases": ["Aal Izz Well", "All Is Well"],
     "film": "3 Idiots",
     "year": 2009,
     "appleTrackId": 1562303432,
@@ -596,7 +596,7 @@
   {
     "id": "tera-hone-laga-hoon",
     "title": "Tera Hone Laga Hoon",
-    "aliases": [],
+    "aliases": ["Tera Hone Laga"],
     "film": "Ajab Prem Ki Ghazab Kahani",
     "year": 2009,
     "appleTrackId": 1537030225,
@@ -614,7 +614,7 @@
   {
     "id": "munni-badnaam-hui",
     "title": "Munni Badnaam Hui",
-    "aliases": ["Munni Badnaam"],
+    "aliases": ["Munni Badnaam", "Munni"],
     "film": "Dabangg",
     "year": 2010,
     "appleTrackId": 1123346653,
@@ -632,7 +632,7 @@
   {
     "id": "tere-mast-mast-do-nain",
     "title": "Tere Mast Mast Do Nain",
-    "aliases": [],
+    "aliases": ["Mast Mast Do Nain", "Tere Mast Mast", "Mast Mast"],
     "film": "Dabangg",
     "year": 2010,
     "appleTrackId": 1123346652,
@@ -641,7 +641,7 @@
   {
     "id": "kun-faya-kun",
     "title": "Kun Faya Kun",
-    "aliases": [],
+    "aliases": ["Kun Faya"],
     "film": "Rockstar",
     "year": 2011,
     "appleTrackId": 1123241921,
@@ -659,7 +659,7 @@
   {
     "id": "teri-meri",
     "title": "Teri Meri",
-    "aliases": [],
+    "aliases": ["Teri Meri Prem Kahani"],
     "film": "Bodyguard",
     "year": 2011,
     "appleTrackId": 1121693985,
@@ -677,7 +677,7 @@
   {
     "id": "ishq-wala-love",
     "title": "Ishq Wala Love",
-    "aliases": [],
+    "aliases": ["Ishq Wala Luv"],
     "film": "Student Of The Year",
     "year": 2012,
     "appleTrackId": 556951504,
@@ -695,7 +695,7 @@
   {
     "id": "radha",
     "title": "Radha",
-    "aliases": [],
+    "aliases": ["Radha On The Dance Floor"],
     "film": "Student Of The Year",
     "year": 2012,
     "appleTrackId": 556951487,
@@ -740,7 +740,7 @@
   {
     "id": "kabira",
     "title": "Kabira",
-    "aliases": [],
+    "aliases": ["Kabira Maan Ja"],
     "film": "Yeh Jawaani Hai Deewani",
     "year": 2013,
     "appleTrackId": 1070912818,
@@ -785,7 +785,7 @@
   {
     "id": "galliyan",
     "title": "Galliyan",
-    "aliases": [],
+    "aliases": ["Teri Galliyan"],
     "film": "Ek Villain",
     "year": 2014,
     "appleTrackId": 1111741439,
@@ -812,7 +812,7 @@
   {
     "id": "samjhawan",
     "title": "Samjhawan",
-    "aliases": [],
+    "aliases": ["Main Tenu Samjhawan"],
     "film": "Humpty Sharma Ki Dulhania",
     "year": 2014,
     "appleTrackId": 887456975,
@@ -830,7 +830,7 @@
   {
     "id": "gerua",
     "title": "Gerua",
-    "aliases": [],
+    "aliases": ["Geruwa"],
     "film": "Dilwale",
     "year": 2015,
     "appleTrackId": 1057567670,
@@ -884,7 +884,7 @@
   {
     "id": "bulleya",
     "title": "Bulleya",
-    "aliases": [],
+    "aliases": ["Bulleh"],
     "film": "Ae Dil Hai Mushkil",
     "year": 2016,
     "appleTrackId": 1169015784,
@@ -911,7 +911,7 @@
   {
     "id": "kar-gayi-chull",
     "title": "Kar Gayi Chull",
-    "aliases": [],
+    "aliases": ["Ladki Beautiful Kar Gayi Chull"],
     "film": "Kapoor And Sons",
     "year": 2016,
     "appleTrackId": 1756254589,
@@ -956,7 +956,7 @@
   {
     "id": "swag-se-swagat",
     "title": "Swag Se Swagat",
-    "aliases": [],
+    "aliases": ["Swag Se Karenge Sabka Swagat"],
     "film": "Tiger Zinda Hai",
     "year": 2017,
     "appleTrackId": 1324456544,
@@ -1028,7 +1028,7 @@
   {
     "id": "tujhe-kitna-chahne-lage",
     "title": "Tujhe Kitna Chahne Lage",
-    "aliases": [],
+    "aliases": ["Tujhe Kitna Chahne Lage Hum"],
     "film": "Kabir Singh",
     "year": 2019,
     "appleTrackId": 1468448742,
@@ -1046,7 +1046,7 @@
   {
     "id": "raataan-lambiyan",
     "title": "Raataan Lambiyan",
-    "aliases": [],
+    "aliases": ["Raatan Lambiya"],
     "film": "Shershaah",
     "year": 2021,
     "appleTrackId": 1580955743,
@@ -1127,7 +1127,7 @@
   {
     "id": "what-jhumka",
     "title": "What Jhumka",
-    "aliases": [],
+    "aliases": ["Jhumka"],
     "film": "Rocky Aur Rani Kii Prem Kahaani",
     "year": 2023,
     "appleTrackId": 1696969405,

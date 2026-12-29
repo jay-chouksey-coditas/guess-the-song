@@ -5,6 +5,7 @@
  * named cannot be verified as coming from a label's own channel.
  */
 import { loadCatalog, type Song } from '../server/songs/catalog.js';
+import { fold } from '../server/songs/match.js';
 
 /** Channel names, as YouTube's oEmbed returns them. */
 const OFFICIAL_CHANNELS = new Set([
@@ -54,9 +55,16 @@ async function checkVideo(song: Song): Promise<{ title: string; channel: string 
   return { title: oembed.title, channel: oembed.author_name };
 }
 
+/** Whether Apple calls the track by one of our names, whatever it adds in brackets. */
+function isKnownName(track: string, song: Song): boolean {
+  const name = fold(track.split(/[([]/)[0] ?? '');
+  return [song.title, ...song.aliases].some((ours) => fold(ours) === name);
+}
+
 const catalog = loadCatalog();
 let failures = 0;
 let withoutVideo = 0;
+let warnings = 0;
 for (const [index, song] of catalog.entries()) {
   if (index > 0) await sleep(APPLE_GAP_MS);
   if (!song.youtubeId) withoutVideo += 1;
@@ -65,11 +73,17 @@ for (const [index, song] of catalog.entries()) {
     const video = song.youtubeId ? await checkVideo(song) : undefined;
     const shown = video ? `${video.channel} | video: ${video.title}` : 'no video';
     console.log(`ok   ${song.title} | Apple: ${track} | ${shown}`);
+    if (!isKnownName(track, song)) {
+      warnings += 1;
+      console.log(`WARN ${song.title}: Apple calls this track "${track}"`);
+    }
   } catch (error) {
     failures += 1;
     console.log(`FAIL ${song.title}: ${(error as Error).message}`);
   }
 }
-console.log(`${catalog.length} songs checked, ${failures} failed, ${withoutVideo} without a video`);
+console.log(
+  `${catalog.length} songs checked, ${failures} failed, ${withoutVideo} without a video, ${warnings} warnings`,
+);
 // An empty catalog has nothing wrong in it, but it is not a pass.
 process.exitCode = failures > 0 || catalog.length === 0 ? 1 : 0;

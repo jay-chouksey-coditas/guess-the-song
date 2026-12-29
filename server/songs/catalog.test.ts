@@ -2,7 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { afterEach, describe, expect, it } from 'vitest';
 import { buildApp } from '../app.js';
 import { loadCatalog, pickSongs, type Song } from './catalog.js';
-import { isCorrectGuess } from './match.js';
+import { fold, isCorrectGuess } from './match.js';
 import { getPreviewUrl } from './preview.js';
 
 const catalog = loadCatalog();
@@ -58,6 +58,54 @@ describe('catalog', () => {
         owners.set(squash(name), song.id);
       }
     }
+  });
+
+  it('keeps names apart even when spellings are folded', () => {
+    const owners = new Map<string, string>();
+    for (const song of catalog) {
+      for (const name of [song.title, ...song.aliases]) {
+        const owner = owners.get(fold(name));
+        expect(owner ?? song.id, name).toBe(song.id);
+        owners.set(fold(name), song.id);
+      }
+    }
+  });
+
+  it.each([
+    ['Tum Hi Ho', 'Tum Hee Ho'],
+    ['Ye Kaali Kaali Aankhen', 'Yeh Kali Kali Ankhen'],
+    ['Ye Kaali Kaali Aankhen', 'Ye Kali Kali Aankhein'],
+    ['Aankh Marey', 'Aankh Maare'],
+    ['Pyar Hua Iqrar Hua', 'Pyaar Hua Ikraar Hua'],
+    ['Didi Tera Devar Deewana', 'Didi Tera Dewar Diwana'],
+    ['Tujh Mein Rab Dikhta Hai', 'Tujh Me Rab'],
+    ['Tujh Mein Rab Dikhta Hai', 'Tujh Mai Rab'],
+    ['Chaiyya Chaiyya', 'Chaiyan Chaiyan'],
+    ['Chaiyya Chaiyya', 'Chaiyya'],
+    ['Chaiyya Chaiyya', 'Chaiya Chaiya'],
+    ['Mehbooba Mehbooba', 'Mehbooba'],
+    ['Mehbooba Mehbooba', 'Mehbuba'],
+    ['Kajra Re', 'Kajra Ray'],
+    ['Ilahi', 'Illahi'],
+    ['Mitwa', 'Mitva'],
+    ['Gerua', 'Geruwa'],
+    ['Bulleya', 'Bulleh'],
+    ['Tere Mast Mast Do Nain', 'Mast Mast Do Nain'],
+    ['Chura Liya Hai Tumne', 'Chura Liya'],
+    ['Pehli Nazar Mein', 'Pehli Nazar'],
+    ['Zoobi Doobi', 'Zubi Dubi'],
+    ['Hawayein', 'Hawayen'],
+    ['Tere Vaaste', 'Tere Waste'],
+    ['Jhoome Jo Pathaan', 'Jhume Jo Pathan'],
+    ['All Izz Well', 'All Is Well'],
+    ['Haule Haule', 'Hole Hole'],
+    ['Raataan Lambiyan', 'Raatan Lambiya'],
+    ['Gallan Goodiyaan', 'Gallan Gudiyan'],
+    ['Main Hoon Na', 'Main Hu Na'],
+    ['Ishq Wala Love', 'Ishq Vala Luv'],
+  ])('takes %s spelt %j, and for no other song', (title, spelling) => {
+    const accepted = catalog.filter((song) => isCorrectGuess(spelling, song, catalog));
+    expect(accepted.map((song) => song.title)).toEqual([title]);
   });
 
   it('accepts every title and alias for its own song only', () => {
