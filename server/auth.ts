@@ -107,16 +107,23 @@ export async function registerAuth(app: FastifyInstance, { env, discoverOidc }: 
     });
   }
 
+  const fromEmail = (email: string): User | undefined =>
+    isAllowedEmail(email) ? { email, name: email.slice(0, email.indexOf('@')) } : undefined;
+  // Someone's own machine only: the lab always sets LAB_ENV.
+  const devUser = onLab ? undefined : fromEmail(env.DEV_USER_EMAIL?.toLowerCase() ?? '');
+
   function sessionUser(request: FastifyRequest): User | undefined {
+    // `?as=` is a second player for trying a game alone, never without DEV_USER_EMAIL.
+    const { as } = request.query as { as?: unknown };
+    if (devUser && typeof as === 'string') {
+      const other = fromEmail(as.toLowerCase());
+      if (other) return other;
+    }
     const data = readCookie(request, SESSION);
     if (typeof data?.email === 'string' && isAllowedEmail(data.email)) {
       return { email: data.email, name: String(data.name) };
     }
-    const devEmail = onLab ? undefined : env.DEV_USER_EMAIL?.toLowerCase();
-    if (devEmail && isAllowedEmail(devEmail)) {
-      return { email: devEmail, name: devEmail.slice(0, devEmail.indexOf('@')) };
-    }
-    return undefined;
+    return devUser;
   }
 
   app.decorateRequest('user', undefined);

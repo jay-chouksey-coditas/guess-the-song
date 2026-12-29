@@ -145,6 +145,38 @@ describe('who is signed in', () => {
     expect((await app.inject({ url: '/api/me' })).statusCode).toBe(401);
   });
 
+  describe('?as= signs in as someone else, for trying a game alone', () => {
+    const DEV = { DEV_USER_EMAIL: 'host@coditas.com' };
+    const me = async (app: FastifyInstance, url: string, cookies = {}) =>
+      (await app.inject({ url, cookies })).json();
+
+    it('off the lab with DEV_USER_EMAIL set', async () => {
+      const app = await build({ env: DEV });
+      expect(await me(app, '/api/me?as=Player@coditas.com')).toEqual({
+        email: 'player@coditas.com',
+        name: 'player',
+      });
+      expect(await me(app, '/api/me')).toMatchObject({ email: 'host@coditas.com' });
+    });
+
+    it('only for a coditas.com address', async () => {
+      const app = await build({ env: DEV });
+      expect(await me(app, '/api/me?as=a@gmail.com')).toMatchObject({ email: 'host@coditas.com' });
+    });
+
+    it('not without DEV_USER_EMAIL', async () => {
+      const app = await build({ env: {} });
+      const res = await app.inject({ url: '/api/me?as=player@coditas.com' });
+      expect(res.statusCode).toBe(401);
+    });
+
+    it.each(['prod', 'uat', ''])('never when LAB_ENV is %j', async (LAB_ENV) => {
+      const app = await build({ env: { ...LAB, ...DEV, LAB_ENV } });
+      const res = await app.inject({ url: '/api/me?as=player@coditas.com' });
+      expect(res.statusCode).toBe(401);
+    });
+  });
+
   it('a tampered session cookie is 401', async () => {
     const { app, res } = await signIn();
     const value = cookie(res, '__Host-session')?.value ?? '';
