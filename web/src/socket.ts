@@ -43,6 +43,8 @@ export type RoomOptions = {
   onStatus: (status: ConnectionStatus) => void;
   /** The server will not have this player: do not come back. */
   onClosed: (reason: string) => void;
+  /** Several attempts in a row have failed: perhaps the sign-in has run out. */
+  onFailing: () => void;
 };
 
 export type RoomSocket = {
@@ -55,10 +57,14 @@ const OPEN = 1;
 /** Right after connecting, then now and again. The server allows 10 a second. */
 const FIRST_PINGS = 5;
 const PING_GAP_MS = 250;
-const PING_EVERY_MS = 20_000;
+const PING_EVERY_MS = 5000;
 const SAMPLES = 10;
+/** A ping unanswered for this long means the connection is dead. */
+const SILENCE_MS = 10_000;
+const FAILURES_BEFORE_ASKING = 3;
 
-export function openRoom({ create, onMessage, onStatus, onClosed }: RoomOptions): RoomSocket {
+export function openRoom(options: RoomOptions): RoomSocket {
+  const { create, onMessage, onStatus, onClosed, onFailing } = options;
   let socket: SocketLike;
   let attempt = 0;
   let retry: ReturnType<typeof setTimeout> | undefined;
@@ -66,29 +72,65 @@ export function openRoom({ create, onMessage, onStatus, onClosed }: RoomOptions)
   let samples: Sample[] = [];
   let offset = 0;
   let closed = false;
+  let silence: ReturnType<typeof setTimeout> | undefined;
 
   function send(message: ClientMessage) {
     if (socket.readyState === OPEN) socket.send(JSON.stringify(message));
   }
 
-  const ping = () => send({ type: 'ping', sent: Date.now() });
+  function ping() {
+    if (socket.readyState !== OPEN) return;
+    send({ type: 'ping', sent: Date.now() });
+    silence ??= setTimeout(abandon, SILENCE_MS);
+  }
 
-  function stopPings() {
+  function answered() {
+    clearTimeout(silence);
+    silence = undefined;
+  }
+
+  function stopTimers() {
+    answered();
     for (const timer of pings) clearTimeout(timer);
     pings = [];
   }
 
+  function lost(code: number, reason: string) {
+    stopTimers();
+    if (closed) return;
+    const delay = retryDelay(code, attempt++);
+    if (delay === null) {
+      onClosed(reason);
+      return;
+    }
+    onStatus('reconnecting');
+    if (attempt % FAILURES_BEFORE_ASKING === 0) onFailing();
+    retry = setTimeout(connect, delay);
+  }
+
+  /** A dead connection can take minutes to close by itself, so it is not waited for. */
+  function abandon() {
+    socket.onclose = null;
+    socket.onmessage = null;
+    socket.close();
+    lost(1006, '');
+  }
+
   function connect() {
+    // The server may be another one now, or the way to it a different length.
+    samples = [];
     socket = create();
     socket.onopen = () => {
       onStatus('open');
+      ping();
       send({ type: 'join' });
-      pings = Array.from({ length: FIRST_PINGS }, (_, i) => setTimeout(ping, i * PING_GAP_MS));
+      for (let i = 1; i < FIRST_PINGS; i++) pings.push(setTimeout(ping, i * PING_GAP_MS));
       pings.push(setInterval(ping, PING_EVERY_MS));
     };
     socket.onmessage = ({ data }) => {
       const message = JSON.parse(data) as ServerMessage;
       if (message.type === 'pong') {
+        answered();
         const sample = { sent: message.sent, server: message.server, received: Date.now() };
         samples = [...samples, sample].slice(-SAMPLES);
         offset = serverOffset(samples);
@@ -98,17 +140,7 @@ export function openRoom({ create, onMessage, onStatus, onClosed }: RoomOptions)
       attempt = 0;
       onMessage(message);
     };
-    socket.onclose = ({ code, reason }) => {
-      stopPings();
-      if (closed) return;
-      const delay = retryDelay(code, attempt++);
-      if (delay === null) {
-        onClosed(reason);
-        return;
-      }
-      onStatus('reconnecting');
-      retry = setTimeout(connect, delay);
-    };
+    socket.onclose = ({ code, reason }) => lost(code, reason);
   }
 
   onStatus('connecting');
@@ -120,7 +152,7 @@ export function openRoom({ create, onMessage, onStatus, onClosed }: RoomOptions)
     close() {
       closed = true;
       clearTimeout(retry);
-      stopPings();
+      stopTimers();
       socket.close();
     },
   };

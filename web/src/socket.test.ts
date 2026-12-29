@@ -68,7 +68,7 @@ describe('openRoom', () => {
 
   function open() {
     const sockets: FakeSocket[] = [];
-    const events = { onMessage: vi.fn(), onStatus: vi.fn(), onClosed: vi.fn() };
+    const events = { onMessage: vi.fn(), onStatus: vi.fn(), onClosed: vi.fn(), onFailing: vi.fn() };
     const room = openRoom({
       create: () => {
         const socket = new FakeSocket();
@@ -81,10 +81,10 @@ describe('openRoom', () => {
     return { room, sockets, last, ...events };
   }
 
-  it('joins first, then pings a few times, well within the rate limit', () => {
+  it('pings, then joins, then pings a few more times, well within the rate limit', () => {
     const { last } = open();
     last().open();
-    expect(last().sent[0]).toEqual({ type: 'join' });
+    expect(last().sent.map((m) => m.type)).toEqual(['ping', 'join']);
     vi.advanceTimersByTime(2000);
     expect(last().sent.filter((m) => m.type === 'ping')).toHaveLength(5);
     expect(last().sent.length).toBeLessThan(20);
@@ -119,8 +119,55 @@ describe('openRoom', () => {
     vi.advanceTimersByTime(1);
     expect(sockets).toHaveLength(3);
     last().open();
-    expect(last().sent[0]).toEqual({ type: 'join' });
+    expect(last().sent[1]).toEqual({ type: 'join' });
     expect(onStatus).toHaveBeenLastCalledWith('open');
+  });
+
+  it('measures the clock afresh after reconnecting', () => {
+    const { room, last } = open();
+    last().open();
+    last().receive({ type: 'pong', sent: 1000, server: 8000 });
+    expect(room.serverNow()).toBe(Date.now() + 7000);
+    last().drop(1006);
+    vi.advanceTimersByTime(500);
+    last().open();
+    vi.advanceTimersByTime(100);
+    last().receive({ type: 'pong', sent: 1500, server: 3550 });
+    expect(room.serverNow()).toBe(Date.now() + 2000);
+  });
+
+  it('drops a connection that stops answering and makes a new one', () => {
+    const { sockets, last, onStatus } = open();
+    last().open();
+    vi.advanceTimersByTime(9999);
+    expect(last().closed).toBe(false);
+    vi.advanceTimersByTime(1);
+    expect(sockets[0]?.closed).toBe(true);
+    expect(onStatus).toHaveBeenLastCalledWith('reconnecting');
+    vi.advanceTimersByTime(500);
+    expect(sockets).toHaveLength(2);
+  });
+
+  it('keeps a connection that answers', () => {
+    const { sockets, last } = open();
+    last().open();
+    for (let second = 0; second < 60; second++) {
+      vi.advanceTimersByTime(1000);
+      last().receive({ type: 'pong', sent: Date.now(), server: Date.now() });
+    }
+    expect(sockets).toHaveLength(1);
+    expect(last().sent.length).toBeLessThan(30);
+  });
+
+  it('says so after every third failure in a row', () => {
+    const { last, onFailing } = open();
+    for (let i = 0; i < 2; i++) {
+      last().drop(1006);
+      vi.advanceTimersByTime(10_000);
+    }
+    expect(onFailing).not.toHaveBeenCalled();
+    last().drop(1006);
+    expect(onFailing).toHaveBeenCalledTimes(1);
   });
 
   it('gives up for good on a 44xx close and says why', () => {

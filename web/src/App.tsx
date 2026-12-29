@@ -34,6 +34,8 @@ export function App() {
   const [driving, setDriving] = useState(false);
   const [blocked, setBlocked] = useState(false);
   const [clipFailed, setClipFailed] = useState(false);
+  /** A click this visit has unlocked sound: a link or a reload brings none. */
+  const [soundOn, setSoundOn] = useState(false);
   const [clip] = useState(() =>
     createClip(audio, { onBlocked: setBlocked, onFailed: setClipFailed }),
   );
@@ -74,7 +76,26 @@ export function App() {
           </section>
         )}
         {me &&
-          (code ? (
+          (code && !soundOn ? (
+            <section className="card narrow center">
+              <p className="eyebrow">Room code</p>
+              <h1 className="code">{code}</h1>
+              <p>Your browser plays sound only after a click.</p>
+              <button
+                type="button"
+                className="button primary wide"
+                onClick={() => {
+                  clip.enable();
+                  setSoundOn(true);
+                }}
+              >
+                Join / enable sound
+              </button>
+              <button type="button" className="link" onClick={home}>
+                Back home
+              </button>
+            </section>
+          ) : code ? (
             <Room
               key={code}
               code={code}
@@ -84,11 +105,19 @@ export function App() {
               onDriving={setDriving}
               onHome={home}
               onLeaderboard={() => go('leaderboard')}
+              onSignedOut={() => setMe(null)}
             />
           ) : hash === 'leaderboard' ? (
             <Leaderboard onBack={home} />
           ) : (
-            <Home clip={clip} onRoom={go} onLeaderboard={() => go('leaderboard')} />
+            <Home
+              clip={clip}
+              onRoom={(room) => {
+                setSoundOn(true);
+                go(room);
+              }}
+              onLeaderboard={() => go('leaderboard')}
+            />
           ))}
       </div>
     </>

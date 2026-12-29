@@ -38,7 +38,7 @@ const reveal = (youtubeId: string) =>
 describe('clipPlan', () => {
   it('only loads the clip during the countdown', () => {
     const plan = clipPlan(view({ phase: 'countdown' }), 9000, false);
-    expect(plan).toEqual({ url: 'a.m4a', playing: false, at: 0, loop: false });
+    expect(plan).toEqual({ url: 'a.m4a', playing: false, at: 0, loop: false, phase: 'countdown' });
   });
 
   it("starts at startsAt by the clock, without waiting for the server's word", () => {
@@ -52,7 +52,7 @@ describe('clipPlan', () => {
 
   it('keeps playing the preview at the reveal when there is no video', () => {
     const plan = clipPlan(reveal(''), 50_000, false);
-    expect(plan).toEqual({ url: 'a.m4a', playing: true, at: null, loop: true });
+    expect(plan).toEqual({ url: 'a.m4a', playing: true, at: null, loop: true, phase: 'reveal' });
   });
 
   it('gives way to the video, unless the video failed', () => {
@@ -66,7 +66,15 @@ describe('clipPlan', () => {
 });
 
 function fakeAudio(play: () => Promise<void> = async () => {}) {
+  const listeners: Record<string, (() => void)[]> = {};
   const audio = {
+    addEventListener(type: string, listener: () => void) {
+      listeners[type] ??= [];
+      listeners[type].push(listener);
+    },
+    emit(type: 'playing' | 'waiting' | 'error') {
+      for (const listener of listeners[type] ?? []) listener();
+    },
     src: '',
     currentTime: 0,
     loop: false,
@@ -89,7 +97,13 @@ function fakeAudio(play: () => Promise<void> = async () => {}) {
 }
 
 const events = () => ({ onBlocked: vi.fn(), onFailed: vi.fn() });
-const playing = { url: 'a.m4a', playing: true, at: 7, loop: false };
+const playing = {
+  url: 'a.m4a',
+  playing: true,
+  at: 7,
+  loop: false,
+  phase: 'playing',
+} as const;
 
 describe('createClip', () => {
   it('seeks and plays once, however often it is told', () => {
@@ -104,6 +118,7 @@ describe('createClip', () => {
     const audio = fakeAudio();
     const clip = createClip(audio, events());
     clip.apply(playing);
+    audio.emit('playing');
     clip.apply({ ...playing, at: 12 });
     expect(audio.currentTime).toBe(12);
   });
@@ -115,7 +130,7 @@ describe('createClip', () => {
     Object.assign(audio, { paused: true, ended: true, currentTime: 30 });
     clip.apply(playing);
     expect(audio.plays).toBe(1);
-    clip.apply({ url: 'a.m4a', playing: true, at: null, loop: true });
+    clip.apply({ ...playing, at: null, loop: true, phase: 'reveal' });
     expect(audio).toMatchObject({ plays: 2, currentTime: 0, loop: true });
   });
 
@@ -160,5 +175,97 @@ describe('createClip', () => {
     expect(audio.src.startsWith('data:audio/wav')).toBe(true);
     expect(audio.plays).toBe(1);
     await vi.waitFor(() => expect(audio.paused).toBe(true));
+  });
+});
+
+describe('keeping in step', () => {
+  function started() {
+    let ms = 0;
+    const audio = fakeAudio();
+    const heard = events();
+    const clip = createClip(audio, heard, () => ms);
+    return { audio, clip, heard, wait: (more: number) => (ms += more) };
+  }
+
+  it('corrects a late start closely, once, to where the clock is by then', () => {
+    const { audio, clip, wait } = started();
+    clip.apply({ ...playing, at: 0 });
+    wait(600);
+    audio.emit('playing');
+    expect(audio.currentTime).toBeCloseTo(0.6);
+    wait(600);
+    audio.emit('playing');
+    expect(audio.currentTime).toBeCloseTo(0.6);
+  });
+
+  it('leaves a start within a quarter second alone', () => {
+    const { audio, clip, wait } = started();
+    clip.apply({ ...playing, at: 0 });
+    wait(200);
+    audio.emit('playing');
+    expect(audio.currentTime).toBe(0);
+  });
+
+  it('allows up to a second of drift afterwards', () => {
+    const { audio, clip } = started();
+    clip.apply({ ...playing, at: 0 });
+    audio.emit('playing');
+    clip.apply({ ...playing, at: 0.8 });
+    expect(audio.currentTime).toBe(0);
+  });
+
+  it('does not keep seeking while the clip is still buffering', () => {
+    const { audio, clip } = started();
+    clip.apply({ ...playing, at: 0 });
+    clip.apply({ ...playing, at: 1.5 });
+    clip.apply({ ...playing, at: 3 });
+    expect(audio.currentTime).toBe(0);
+    audio.emit('playing');
+    expect(audio.currentTime).toBe(3);
+    audio.emit('waiting');
+    clip.apply({ ...playing, at: 9 });
+    expect(audio.currentTime).toBe(3);
+  });
+
+  it('leaves the looping reveal where it is', () => {
+    const { audio, clip } = started();
+    clip.apply({ ...playing, at: null, loop: true, phase: 'reveal' });
+    audio.currentTime = 4;
+    audio.emit('playing');
+    expect(audio.currentTime).toBe(4);
+  });
+
+  it('unlocks a loaded clip during the countdown by playing and pausing in the click', () => {
+    const { audio, clip } = started();
+    clip.apply({ ...playing, at: 0, playing: false, phase: 'countdown' });
+    clip.enable();
+    expect(audio).toMatchObject({ plays: 1, paused: true, src: 'a.m4a' });
+  });
+
+  it('forgets a failure when there is nothing left to play', () => {
+    const { audio, clip, heard } = started();
+    clip.apply(playing);
+    audio.emit('error');
+    expect(heard.onFailed).toHaveBeenLastCalledWith(true);
+    clip.apply(null);
+    expect(heard.onFailed).toHaveBeenLastCalledWith(false);
+    clip.apply(playing);
+    expect(audio.plays).toBe(2);
+  });
+
+  it('tries a failed clip once more when the phase changes', () => {
+    const { audio, clip, heard } = started();
+    const countdown = { ...playing, at: 0, playing: false, phase: 'countdown' } as const;
+    clip.apply(countdown);
+    audio.emit('error');
+    audio.src = '';
+    clip.apply(countdown);
+    expect(audio.src).toBe('');
+    clip.apply(playing);
+    expect(audio).toMatchObject({ src: 'a.m4a', plays: 1 });
+    expect(heard.onFailed).toHaveBeenLastCalledWith(false);
+    audio.emit('error');
+    clip.apply(playing);
+    expect(audio.plays).toBe(1);
   });
 });

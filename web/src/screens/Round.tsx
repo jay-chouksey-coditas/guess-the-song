@@ -2,6 +2,7 @@ import { type FormEvent, useEffect, useRef, useState } from 'react';
 import type { ClientMessage, PlayerView } from '../../../server/game/protocol';
 import { api } from '../api';
 import type { GuessResult } from './Room';
+import { tally } from './tally';
 
 type Props = {
   view: PlayerView;
@@ -11,7 +12,7 @@ type Props = {
 };
 
 /** The server takes one guess a second and ignores the rest without a word. */
-const GUESS_GAP_MS = 1050;
+const GUESS_GAP_MS = 1200;
 
 let titleRequest: Promise<string[]> | undefined;
 function loadTitles() {
@@ -36,7 +37,7 @@ export function Round({ view, serverNow, guess, send }: Props) {
   const playing = view.phase === 'playing';
   const left = Math.max(0, Math.min(30, ((endsAt ?? 0) - serverNow) / 1000));
   const points = you?.points ?? (result?.correct ? result.points : null);
-  const gotIt = view.players.filter((p) => p.gotIt);
+  const { got, of } = tally(view.players);
 
   useEffect(() => {
     loadTitles().then(setTitles);
@@ -111,12 +112,12 @@ export function Round({ view, serverNow, guess, send }: Props) {
       <h2>
         Got it{' '}
         <span className="count">
-          {gotIt.length} / {view.players.filter((p) => p.connected).length}
+          {got.length} / {of}
         </span>
       </h2>
       <ul className="chips scroll">
-        {gotIt.length === 0 && <li className="muted">Nobody yet</li>}
-        {gotIt.map((p) => (
+        {got.length === 0 && <li className="muted">Nobody yet</li>}
+        {got.map((p) => (
           <li key={p.id} className={p.id === you?.id ? 'chip got you' : 'chip got'}>
             {p.name}
           </li>

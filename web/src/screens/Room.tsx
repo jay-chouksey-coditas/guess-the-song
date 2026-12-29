@@ -1,7 +1,7 @@
 /** One room, from lobby to podium: the connection, the clock and the sound. */
 import { useEffect, useRef, useState } from 'react';
 import type { ClientMessage, PlayerView, ServerMessage } from '../../../server/game/protocol';
-import { withAs } from '../api';
+import { ApiError, api, withAs } from '../api';
 import { clipPlan, type createClip } from '../media/clip';
 import { type ConnectionStatus, openRoom, type RoomSocket, type SocketLike } from '../socket';
 import { Lobby } from './Lobby';
@@ -19,6 +19,7 @@ type Props = {
   onDriving: (driving: boolean) => void;
   onHome: () => void;
   onLeaderboard: () => void;
+  onSignedOut: () => void;
 };
 
 /** How often the countdown, the timer and the clip are brought up to date. */
@@ -26,6 +27,8 @@ const TICK_MS = 100;
 
 export function Room(props: Props) {
   const { code, clip, blocked, clipFailed, onDriving, onHome, onLeaderboard } = props;
+  const signedOut = useRef(props.onSignedOut);
+  signedOut.current = props.onSignedOut;
   const socket = useRef<RoomSocket>(null);
   const [view, setView] = useState<PlayerView>();
   const [status, setStatus] = useState<ConnectionStatus>('connecting');
@@ -44,6 +47,12 @@ export function Room(props: Props) {
       create: () => new WebSocket(`${scheme}//${location.host}${path}`) as unknown as SocketLike,
       onStatus: setStatus,
       onClosed: setClosed,
+      // A refused socket says nothing about why, so ask.
+      onFailing() {
+        api('/api/me').catch((problem) => {
+          if (problem instanceof ApiError && problem.status === 401) signedOut.current();
+        });
+      },
       onMessage(message) {
         if (message.type === 'state') setView(message.view);
         else if (message.type === 'error') setError(message.message);
