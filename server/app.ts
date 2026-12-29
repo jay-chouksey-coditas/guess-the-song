@@ -2,12 +2,15 @@ import { existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import fastifyStatic from '@fastify/static';
 import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
-import pg from 'pg';
 import { type AuthOptions, registerAuth } from './auth.js';
 import { loadConfig } from './config.js';
+import { createDb, createPool, type Db, databaseRequired } from './db/client.js';
+import { registerLeaderboardRoutes } from './routes/leaderboard.js';
 import { registerSongRoutes } from './routes/songs.js';
 
 export type AppDeps = {
+  /** Replaces the database built from DATABASE_URL. */
+  db?: Db;
   /** Rejects when the database is unreachable. */
   pingDb?: () => Promise<void>;
   /** Folder holding the built web app. */
@@ -22,10 +25,14 @@ export type AppDeps = {
 export async function buildApp(deps: AppDeps = {}): Promise<FastifyInstance> {
   const env = deps.env ?? process.env;
   const app = Fastify({ logger: loggerOptions(deps.logger) });
-  const pingDb = deps.pingDb ?? databasePing(app, loadConfig(env).databaseUrl);
+  const database = connectDatabase(app, env);
+  // Undefined without DATABASE_URL: nothing is saved and the leaderboard is empty.
+  const db = deps.db ?? database.db;
+  const pingDb = deps.pingDb ?? database.ping;
 
   await registerAuth(app, { env, discoverOidc: deps.discoverOidc });
   registerSongRoutes(app);
+  registerLeaderboardRoutes(app, db);
 
   app.get('/health', async (request, reply) => {
     try {
@@ -75,19 +82,22 @@ function loggerOptions(logger: AppDeps['logger']) {
   };
 }
 
-/** Without a database URL there is nothing to check, so the ping succeeds. */
-function databasePing(app: FastifyInstance, url: string | undefined): () => Promise<void> {
-  if (!url) return async () => {};
-  const pool = new pg.Pool({
-    connectionString: url,
-    max: 1,
-    connectionTimeoutMillis: 3000,
-    query_timeout: 3000,
-  });
-  // An idle connection dropped by Postgres must not crash the process.
-  pool.on('error', (error) => app.log.error(error, 'database connection lost'));
+/**
+ * Without a database URL there is nothing to check, so the ping succeeds,
+ * except in production, where it fails so that such a release is not accepted.
+ */
+function connectDatabase(app: FastifyInstance, env: NodeJS.ProcessEnv) {
+  const url = loadConfig(env).databaseUrl;
+  if (!url) {
+    const ping = async () => {
+      if (databaseRequired(env)) throw new Error('DATABASE_URL is not set');
+    };
+    return { db: undefined, ping };
+  }
+  const pool = createPool(url, (error) => app.log.error(error, 'database connection lost'));
   app.addHook('onClose', () => pool.end());
-  return async () => {
+  const ping = async () => {
     await pool.query('select 1');
   };
+  return { db: createDb(pool), ping };
 }
