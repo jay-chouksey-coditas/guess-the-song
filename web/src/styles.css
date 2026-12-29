@@ -37,44 +37,28 @@ a {
   color: var(--gold);
 }
 
+/* A dusk sky over hills, for as long as there is no 3D scene. */
 .scene {
   position: fixed;
   inset: 0;
   width: 100%;
   height: 100lvh;
   z-index: -1;
+  background:
+    radial-gradient(120% 60% at 20% 112%, #1d2a1c 60%, transparent 60.5%),
+    radial-gradient(110% 62% at 85% 114%, #33472f 60%, transparent 60.5%),
+    radial-gradient(90% 74% at 50% 112%, #64808f 60%, transparent 60.5%),
+    linear-gradient(#2c5590, #86abd0 45%, #f0cfa8 75%);
 }
-.scene .bus {
-  animation: bob 2.4s ease-in-out infinite;
+.scene canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  transition: opacity 1.2s;
 }
-.scene .lane {
-  stroke-dasharray: 60 60;
-}
-.scene.drive .bus {
-  animation-duration: 0.5s;
-}
-.scene.drive .lane {
-  animation: road 0.45s linear infinite;
-}
-.scene.drive .wheel {
-  animation: spin 0.6s linear infinite;
-  transform-box: fill-box;
-  transform-origin: center;
-}
-@keyframes bob {
-  50% {
-    transform: translateY(-4px);
-  }
-}
-@keyframes road {
-  to {
-    stroke-dashoffset: 120;
-  }
-}
-@keyframes spin {
-  to {
-    transform: rotate(360deg);
-  }
+.scene.shown canvas {
+  opacity: 1;
 }
 
 .app {
@@ -505,10 +489,9 @@ td {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .scene *,
   .bars i,
   .verdict {
-    /* biome-ignore lint/complexity/noImportantStyles: beats the scene's own selectors */
+    /* biome-ignore lint/complexity/noImportantStyles: beats later rules */
     animation: none !important;
   }
 }

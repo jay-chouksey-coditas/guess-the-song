@@ -7,7 +7,8 @@ const backend = 'http://127.0.0.1:3000';
 export default defineConfig({
   root: 'web',
   plugins: [react()],
-  build: { outDir: '../dist/web', emptyOutDir: true },
+  // Three.js alone passes the default limit; it loads after the page.
+  build: { outDir: '../dist/web', emptyOutDir: true, chunkSizeWarningLimit: 700 },
   server: {
     proxy: {
       '/api': { target: backend, ws: true },
