@@ -272,7 +272,8 @@ describe('potato login', () => {
     ['an unverified email', { email_verified: false }],
   ])('refuses %s', async (_label, claims) => {
     const { res } = await signIn(claims);
-    expect(res.statusCode).toBe(403);
+    expect(res.statusCode).toBe(302);
+    expect(res.headers.location).toBe('/?signin=domain');
     expect(cookie(res, '__Host-session')).toBeUndefined();
   });
 
@@ -283,7 +284,8 @@ describe('potato login', () => {
     ['an expired token', { exp: 1 }],
   ])('refuses an ID token with %s', async (_label, claims) => {
     const { res } = await signIn(claims);
-    expect(res.statusCode).toBe(401);
+    expect(res.statusCode).toBe(302);
+    expect(res.headers.location).toBe('/?signin=failed');
     expect(cookie(res, '__Host-session')).toBeUndefined();
   });
 
@@ -292,7 +294,7 @@ describe('potato login', () => {
     const app = await build({ discoverOidc: potato.discoverOidc });
     const { cookies } = await startLogin(app, potato);
     const res = await app.inject({ url: '/auth/callback?code=abc&state=wrong', cookies });
-    expect(res.statusCode).toBe(401);
+    expect(res.headers.location).toBe('/?signin=failed');
     expect(cookie(res, '__Host-session')).toBeUndefined();
     expect(potato.tokenRequests).toHaveLength(0);
   });
@@ -301,7 +303,8 @@ describe('potato login', () => {
     const potato = fakePotato();
     const app = await build({ discoverOidc: potato.discoverOidc });
     const res = await app.inject({ url: '/auth/callback?code=abc&state=x' });
-    expect(res.statusCode).toBe(400);
+    expect(res.statusCode).toBe(302);
+    expect(res.headers.location).toBe('/?signin=expired');
     expect(potato.tokenRequests).toHaveLength(0);
   });
 

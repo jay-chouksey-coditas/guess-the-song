@@ -18,6 +18,10 @@ const LOGIN_SECONDS = 10 * 60;
 
 type Login = { state: string; nonce: string; verifier: string };
 
+/** The web app explains these: the callback is a page a person lands on. */
+const signInFailed = (reply: FastifyReply, why: 'expired' | 'failed' | 'domain') =>
+  reply.redirect(`/?signin=${why}`);
+
 export function isAllowedEmail(email: string): boolean {
   return /^[^@\s]+@coditas\.com$/i.test(email);
 }
@@ -161,7 +165,7 @@ export async function registerAuth(app: FastifyInstance, { env, discoverOidc }: 
     const login = readCookie(request, LOGIN) as Login | undefined;
     reply.clearCookie(LOGIN, { ...cookieOptions, path: loginPath });
     if (!configured || !login?.state) {
-      return reply.code(400).send({ error: 'Sign-in expired. Start again at /auth/login.' });
+      return signInFailed(reply, 'expired');
     }
 
     let claims: client.IDToken | undefined;
@@ -178,12 +182,12 @@ export async function registerAuth(app: FastifyInstance, { env, discoverOidc }: 
       claims = tokens.claims();
     } catch (error) {
       request.log.warn(describe(error), 'Potato sign-in failed');
-      return reply.code(401).send({ error: 'Sign-in failed. Start again at /auth/login.' });
+      return signInFailed(reply, 'failed');
     }
 
     const email = typeof claims?.email === 'string' ? claims.email.toLowerCase() : '';
     if (!isAllowedEmail(email) || claims?.email_verified === false) {
-      return reply.code(403).send({ error: 'Only @coditas.com accounts can play' });
+      return signInFailed(reply, 'domain');
     }
     const name = typeof claims?.name === 'string' && claims.name ? claims.name : undefined;
     writeCookie(reply, SESSION, '/', SESSION_SECONDS, {

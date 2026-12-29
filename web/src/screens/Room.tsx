@@ -82,6 +82,10 @@ export function Room(props: Props) {
   useEffect(() => () => clip.apply(null), [clip]);
 
   const phase = view?.phase;
+  // Another game starts its round numbers again.
+  useEffect(() => {
+    if (phase === 'lobby') setVideoFailed(0);
+  }, [phase]);
   const driving = phase === 'countdown' || phase === 'playing' || phase === 'reveal';
   useEffect(() => {
     onDriving(driving);
@@ -131,7 +135,14 @@ export function Room(props: Props) {
 
       {view.phase === 'lobby' && <Lobby view={view} send={send} onLeave={onHome} />}
       {(view.phase === 'countdown' || view.phase === 'playing') && (
-        <Round key={view.round} view={view} serverNow={serverNow} guess={guess} send={send} />
+        <Round
+          key={view.round}
+          view={view}
+          serverNow={serverNow}
+          guess={guess}
+          send={send}
+          open={status === 'open'}
+        />
       )}
       {view.phase === 'reveal' && view.reveal && (
         <Reveal
@@ -144,7 +155,7 @@ export function Room(props: Props) {
         />
       )}
       {view.phase === 'podium' && (
-        <Podium view={view} onHome={onHome} onLeaderboard={onLeaderboard} />
+        <Podium view={view} send={send} onHome={onHome} onLeaderboard={onLeaderboard} />
       )}
     </div>
   );

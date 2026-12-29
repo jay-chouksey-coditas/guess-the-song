@@ -9,6 +9,7 @@ describe('ClientMessage', () => {
     { type: 'start', rounds: 15 },
     { type: 'guess', text: 'Tum Hi Ho' },
     { type: 'next' },
+    { type: 'again' },
     { type: 'ping', sent: 1 },
   ])('accepts %o', (message) => {
     expect(ClientMessage.parse(message)).toEqual(message);

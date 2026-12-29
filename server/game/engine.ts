@@ -56,6 +56,8 @@ export type GameEvent =
   | { type: 'start'; email: string; rounds: number; songs: RoundSong[] }
   | { type: 'guess'; email: string; text: string }
   | { type: 'next'; email: string }
+  /** A new game in the same room, under an id of its own so that it is saved. */
+  | { type: 'again'; email: string; gameId: string }
   | { type: 'tick' };
 
 export type RoundResult = {
@@ -200,7 +202,15 @@ function handle(turn: Turn, event: GameEvent, now: number, catalog: Song[]) {
       const song = state.songs[state.round - 1];
       if (state.phase !== 'playing' || state.startsAt === null || !song || !player) return;
       if (player.eligibleFrom > state.round || player.roundPoints !== null) return;
-      if (player.lastGuessAt !== null && now - player.lastGuessAt < GUESS_GAP_MS) return;
+      if (player.lastGuessAt !== null && now - player.lastGuessAt < GUESS_GAP_MS) {
+        // Not judged, but answered: silence would leave the last verdict standing.
+        turn.effects.push({
+          type: 'tell',
+          email: player.email,
+          message: { type: 'guessResult', correct: false, points: 0, ignored: true },
+        });
+        return;
+      }
       const correct = isCorrectGuess(event.text, song, catalog);
       const points = correct ? scoreFor(now - state.startsAt) : 0;
       update(turn, player, {
@@ -225,6 +235,18 @@ function handle(turn: Turn, event: GameEvent, now: number, catalog: Song[]) {
         state.endsAt = null;
         turn.changed = true;
       }
+      return;
+    }
+    case 'again': {
+      if (event.email !== state.hostEmail || state.phase !== 'podium') return;
+      state.gameId = event.gameId;
+      state.phase = 'lobby';
+      state.round = 0;
+      state.songs = [];
+      for (const player of state.players.values()) {
+        update(turn, player, { score: 0, eligibleFrom: 1, roundPoints: null, lastGuessAt: null });
+      }
+      turn.changed = true;
       return;
     }
     case 'tick':

@@ -152,6 +152,45 @@ describe('rooms', () => {
     expect(saved.map((r) => r.round)).toEqual([1, 2, 3, 4, 5]);
   });
 
+  async function playToPodium(host: ReturnType<typeof join>) {
+    for (let round = 1; round <= 5; round++) {
+      await wait(33_250);
+      host.send({ type: 'next' });
+    }
+    expect(host.view().phase).toBe('podium');
+  }
+
+  it('plays again in the same room, saving under a new game id', async () => {
+    const { host, guest } = await started();
+    await playToPodium(host);
+    host.send({ type: 'again' });
+    for (const player of [host, guest]) expect(player.view().phase).toBe('lobby');
+    host.send({ type: 'start', rounds: 5 });
+    await wait(0);
+    await playToPodium(host);
+    expect(saved.map((r) => r.round)).toEqual([1, 2, 3, 4, 5, 1, 2, 3, 4, 5]);
+    expect(new Set(saved.slice(0, 5).map((r) => r.gameId)).size).toBe(1);
+    expect(new Set(saved.map((r) => r.gameId)).size).toBe(2);
+  });
+
+  it('replaces a room left on its podium, even with people still in it', async () => {
+    const { room, host, guest } = await started();
+    await playToPodium(host);
+    for (const made of [code(), code()]) join(made, asha);
+    expect(rooms.create(asha)).toBeDefined();
+    expect(guest.closes).toEqual([{ code: 4404, reason: 'Room closed' }]);
+    expect(rooms.connect(room, asha, socket().connection)).toBeUndefined();
+  });
+
+  it('does not close a socket because the clock stepped back', () => {
+    make();
+    const host = join(code(), asha);
+    vi.setSystemTime(Date.now() - 60_000);
+    host.send({ type: 'ping', sent: 1 });
+    expect(host.closes).toEqual([]);
+    expect(host.of('pong')).toHaveLength(1);
+  });
+
   it('gives each game its own id', async () => {
     await started();
     for (const player of [1, 2]) {

@@ -4,9 +4,11 @@ import { sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/pglite';
 import { migrate } from 'drizzle-orm/pglite/migrator';
 import type { FastifyInstance } from 'fastify';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { type AppDeps, buildApp } from '../app.js';
 import type { RoundResult } from '../game/engine.js';
+import { createRooms } from '../game/rooms.js';
+import { loadCatalog } from '../songs/catalog.js';
 import { type Db, runMigrations } from './client.js';
 import { allTimeBoard, saveRound } from './results.js';
 
@@ -43,6 +45,44 @@ const round = (gameId: string, number: number, ...scores: Score[]): RoundResult 
   gameId,
   round: number,
   scores,
+});
+
+describe('playing again', () => {
+  it('saves the second game in a room beside the first', async () => {
+    vi.useFakeTimers({ now: 1_000_000, toFake: ['Date', 'setInterval', 'clearInterval'] });
+    const saves: Promise<void>[] = [];
+    const rooms = createRooms({
+      catalog: loadCatalog(),
+      previews: async (songs) => new Map(songs.map((s) => [s.appleTrackId, 'https://a.example/x'])),
+      saveRound: (result) => {
+        const save = saveRound(db, result);
+        saves.push(save);
+        return save;
+      },
+      log: { warn: () => {} },
+    });
+    try {
+      const user = { email: 'asha@coditas.com', name: 'Asha' };
+      const code = rooms.create(user) ?? '';
+      const session = rooms.connect(code, user, { send: () => {}, close: () => {} });
+      const send = (message: object) => session?.message(JSON.stringify(message));
+      send({ type: 'join' });
+      for (let game = 1; game <= 2; game++) {
+        send({ type: 'start', rounds: 5 });
+        await vi.advanceTimersByTimeAsync(0);
+        for (let round = 1; round <= 5; round++) {
+          await vi.advanceTimersByTimeAsync(33_250);
+          send({ type: 'next' });
+        }
+        send({ type: 'again' });
+      }
+    } finally {
+      rooms.close();
+      vi.useRealTimers();
+    }
+    await Promise.all(saves);
+    expect(await allTimeBoard(db, 10)).toEqual([{ name: 'Asha', total: 0, games: 2, best: 0 }]);
+  });
 });
 
 describe('all-time board', () => {

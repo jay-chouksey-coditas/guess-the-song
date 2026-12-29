@@ -148,11 +148,17 @@ describe('guessing', () => {
     expect(player(retry, asha).score).toBeGreaterThan(0);
   });
 
-  it('ignores a second guess within 1000 ms', () => {
+  it('answers a second guess within 1000 ms as ignored, and does not judge it', () => {
     const wrong = apply(playing(asha), PLAY, guess(asha, 'no idea'));
     const step = run(wrong, guess(asha, answer(1)), PLAY + 999);
     expect(player(step.state, asha).score).toBe(0);
-    expect(step.effects).toEqual([]);
+    expect(step.effects).toEqual([
+      {
+        type: 'tell',
+        email: asha.email,
+        message: { type: 'guessResult', correct: false, points: 0, ignored: true },
+      },
+    ]);
     // The ignored guess does not push the next allowed one further away.
     expect(player(apply(step.state, PLAY + 1000, guess(asha, answer(1))), asha).score).not.toBe(0);
   });
@@ -320,6 +326,70 @@ describe('next and podium', () => {
     expect(state.phase).toBe('podium');
     expect(player(state, asha).score).toBe(5000);
     expect(apply(state, now + 1000, next(host), start(host)).phase).toBe('podium');
+  });
+});
+
+describe('play again', () => {
+  const again = (who: User, gameId = 'game-2'): GameEvent => ({
+    type: 'again',
+    email: who.email,
+    gameId,
+  });
+  /** Five rounds, Asha right each time. Ravi joins during the last. */
+  function atPodium() {
+    let state = playing(asha);
+    let now = T0;
+    for (let round = 1; round <= 5; round++) {
+      state = apply(state, now + 3000, guess(asha, answer(round)));
+      now += 33000;
+      state = apply(state, now, tick);
+      if (round === 5) state = apply(state, now, join(ravi));
+      state = apply(state, now, next(host));
+    }
+    return { state, now };
+  }
+
+  it('takes the same room back to the lobby as a new game', () => {
+    const { state, now } = atPodium();
+    const step = run(state, again(host), now + 1000);
+    expect(step.state).toMatchObject({
+      code: 'ABC234',
+      gameId: 'game-2',
+      hostEmail: host.email,
+      phase: 'lobby',
+      round: 0,
+      songs: [],
+      startsAt: null,
+      endsAt: null,
+    });
+    expect([...step.state.players.keys()]).toEqual([host.email, asha.email, ravi.email]);
+    for (const who of [host, asha, ravi]) {
+      expect(player(step.state, who)).toMatchObject({
+        score: 0,
+        eligibleFrom: 1,
+        roundPoints: null,
+        lastGuessAt: null,
+        connected: true,
+      });
+    }
+    expect(step.effects).toEqual([{ type: 'broadcast' }]);
+  });
+
+  it('lets everyone, late joiners too, score from round 1 of the next game', () => {
+    const { state, now } = atPodium();
+    const started = apply(state, now, again(host), start(host));
+    const scored = apply(started, now + 3000, guess(ravi, answer(1)));
+    expect(player(scored, ravi).score).toBe(1000);
+  });
+
+  it('is for the host, and only at the podium', () => {
+    const { state, now } = atPodium();
+    expect(apply(state, now, again(asha))).toMatchObject({ phase: 'podium', gameId: 'game-1' });
+    expect(apply(revealed(), PLAY + 31000, again(host))).toMatchObject({
+      phase: 'reveal',
+      gameId: 'game-1',
+    });
+    expect(apply(playing(), PLAY, again(host))).toMatchObject({ phase: 'playing' });
   });
 });
 

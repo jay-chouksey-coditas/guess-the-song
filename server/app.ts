@@ -70,7 +70,9 @@ export async function buildApp(deps: AppDeps = {}): Promise<FastifyInstance> {
   app.setNotFoundHandler((request, reply) => {
     const path = withoutQuery(request.url);
     const isApi = path === '/api' || path.startsWith('/api/');
-    if (!hasWebApp || request.method !== 'GET' || isApi) {
+    // A file a newer build no longer has must not come back as the page.
+    const isAsset = path.startsWith('/assets/');
+    if (!hasWebApp || request.method !== 'GET' || isApi || isAsset) {
       return reply.code(404).send({ error: 'Not found' });
     }
     return reply.sendFile('index.html');

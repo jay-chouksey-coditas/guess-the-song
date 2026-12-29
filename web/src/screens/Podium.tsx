@@ -1,11 +1,25 @@
-import type { PlayerView } from '../../../server/game/protocol';
+import { useState } from 'react';
+import type { ClientMessage, PlayerView } from '../../../server/game/protocol';
 import { Standings } from './Standings';
 
-type Props = { view: PlayerView; onHome: () => void; onLeaderboard: () => void };
+type Props = {
+  view: PlayerView;
+  send: (message: ClientMessage) => void;
+  onHome: () => void;
+  onLeaderboard: () => void;
+};
 
-export function Podium({ view, onHome, onLeaderboard }: Props) {
+export function Podium({ view, send, onHome, onLeaderboard }: Props) {
+  const [sent, setSent] = useState(false);
   const standings = view.standings ?? [];
   const top = standings.slice(0, 3);
+
+  function again() {
+    send({ type: 'again' });
+    setSent(true);
+    setTimeout(() => setSent(false), 1000);
+  }
+
   return (
     <section className="card medium center">
       <p className="eyebrow">Last stop</p>
@@ -21,7 +35,16 @@ export function Podium({ view, onHome, onLeaderboard }: Props) {
       </div>
       <Standings standings={standings} you={view.you?.id} />
       <div className="actions">
-        <button type="button" className="button primary" onClick={onHome}>
+        {view.youAreHost && (
+          <button type="button" className="button primary" onClick={again} disabled={sent}>
+            Play again
+          </button>
+        )}
+        <button
+          type="button"
+          className={view.youAreHost ? 'button' : 'button primary'}
+          onClick={onHome}
+        >
           Back home
         </button>
         <button type="button" className="button" onClick={onLeaderboard}>

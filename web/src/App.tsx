@@ -1,11 +1,13 @@
 import { useEffect, useState } from 'react';
 import type { User } from '../../server/auth';
 import { ApiError, api, withAs } from './api';
+import { recallRoom, rememberRoom } from './invite';
 import { createClip } from './media/clip';
 import { Scene } from './scene/Scene';
 import { Home } from './screens/Home';
 import { Leaderboard } from './screens/Leaderboard';
 import { Room } from './screens/Room';
+import { SignIn } from './screens/SignIn';
 
 /** One audio element for the whole visit: the click that unlocks it must be remembered. */
 const audio = new Audio();
@@ -40,8 +42,16 @@ export function App() {
     createClip(audio, { onBlocked: setBlocked, onFailed: setClipFailed }),
   );
 
+  // Once, on arrival: `go` only sets state, so the first one will do.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: see above
   useEffect(() => {
-    api<User>('/api/me').then(setMe, (error) => {
+    const arrived = (user: User) => {
+      // An invite link's room, lost on the way through sign-in.
+      const invited = recallRoom();
+      if (invited && !location.hash) go(invited);
+      setMe(user);
+    };
+    api<User>('/api/me').then(arrived, (error) => {
       if (error instanceof ApiError && error.status === 401) setMe(null);
       else setProblem(error.message);
     });
@@ -67,13 +77,10 @@ export function App() {
         </header>
         {problem && <p className="notice bad">{problem}</p>}
         {me === null && (
-          <section className="card narrow center">
-            <h1>All aboard</h1>
-            <p>A bus, a mountain road and Bollywood songs. Sign in to take a seat.</p>
-            <a className="button primary" href="/auth/login">
-              Sign in with Potato
-            </a>
-          </section>
+          <SignIn
+            problem={new URLSearchParams(location.search).get('signin')}
+            onSignIn={() => rememberRoom(code)}
+          />
         )}
         {me &&
           (code && !soundOn ? (

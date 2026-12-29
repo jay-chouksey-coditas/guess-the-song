@@ -239,7 +239,8 @@ export function createRooms(options: RoomOptions) {
   function receive(room: Room, connection: Connection, text: string) {
     const socket = room.sockets.get(connection);
     if (!socket) return;
-    const refill = ((now() - socket.refilledAt) * MESSAGES_PER_SECOND) / 1000;
+    // Never negative: the machine's clock can be set back.
+    const refill = (Math.max(0, now() - socket.refilledAt) * MESSAGES_PER_SECOND) / 1000;
     socket.allowance = Math.min(MESSAGE_BURST, socket.allowance + refill) - 1;
     socket.refilledAt = now();
     if (socket.allowance < 0) {
@@ -271,6 +272,8 @@ export function createRooms(options: RoomOptions) {
       });
     } else if (message.type === 'guess')
       dispatch(room, { type: 'guess', email, text: message.text });
+    else if (message.type === 'again')
+      dispatch(room, { type: 'again', email, gameId: randomUUID() });
     else dispatch(room, { type: 'next', email });
   }
 
@@ -311,13 +314,15 @@ export function createRooms(options: RoomOptions) {
     atCapacity,
 
     /**
-     * The new room's code. At the limit, the user's oldest empty room makes way;
-     * undefined when all of them are in use, or the server is full.
+     * The new room's code. At the limit, the user's oldest room that is empty or on
+     * its podium makes way; undefined when all are in use, or the server is full.
      */
     create(user: User): string | undefined {
       const own = [...rooms].filter(([, room]) => room.createdBy === user.email);
       if (own.length >= ROOMS_PER_USER) {
-        const idle = own.find(([, room]) => room.emptySince !== null);
+        const idle = own.find(
+          ([, room]) => room.emptySince !== null || room.state.phase === 'podium',
+        );
         if (!idle) return undefined;
         drop(...idle);
       }

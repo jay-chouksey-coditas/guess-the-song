@@ -62,6 +62,17 @@ describe('web app', () => {
     await app.close();
   });
 
+  it.each(['/assets/index-old.js', '/assets/old.css?v=1', '/assets/'])(
+    'is a 404 for the missing file %s, not the web app',
+    async (url) => {
+      const app = await buildApp({ pingDb: ok, webDir });
+      const res = await app.inject({ url });
+      expect(res.statusCode).toBe(404);
+      expect(res.body).not.toContain('Guess the Song');
+      await app.close();
+    },
+  );
+
   it.each([
     ['GET', '/api'],
     ['GET', '/api/nope?x=1'],

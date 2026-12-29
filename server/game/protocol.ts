@@ -10,6 +10,8 @@ export const ClientMessage = z.discriminatedUnion('type', [
   z.object({ type: z.literal('start'), rounds: z.literal([5, 10, 15]) }),
   z.object({ type: z.literal('guess'), text: z.string().max(100) }),
   z.object({ type: z.literal('next') }),
+  /** The host, from the podium: the same room, back to the lobby. */
+  z.object({ type: z.literal('again') }),
   /** `sent` is the player's own clock, echoed back to work out the server's. */
   z.object({ type: z.literal('ping'), sent: z.number() }),
 ]);
@@ -17,8 +19,11 @@ export type ClientMessage = z.infer<typeof ClientMessage>;
 
 export type ServerMessage =
   | { type: 'state'; view: PlayerView }
-  /** Sent only to the player who guessed. `points` is 0 for a wrong guess. */
-  | { type: 'guessResult'; correct: boolean; points: number }
+  /**
+   * Sent only to the player who guessed. `points` is 0 for a wrong guess.
+   * `ignored`: it came too soon after the last one and was not judged.
+   */
+  | { type: 'guessResult'; correct: boolean; points: number; ignored?: true }
   /** Sent to the host when the game could not start. */
   | { type: 'error'; message: string }
   | { type: 'pong'; sent: number; server: number };

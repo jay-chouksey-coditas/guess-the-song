@@ -4,6 +4,16 @@ A multiplayer Bollywood quiz set on a bus in the mountains. A host opens a room,
 a call, and everyone names the song from a 30-second clip. Built for Coditas Lab, at
 `https://guess-the-song.coditas.net`.
 
+## Playing
+
+- The host's **Copy invite link** opens the room directly. Someone not yet signed in is brought
+  back to the same room after signing in.
+- One guess a second is judged. A quicker one is answered with "Too fast, press Guess again".
+- On the final standings the host can **Play again**: the same room and code return to the lobby
+  with scores at zero, and the new game counts separately on the all-time leaderboard.
+- One person can hold 3 rooms. Hosting a fourth closes their oldest room that is empty or on its
+  final standings.
+
 ## Run it locally
 
 You need Node 22.12 or later and pnpm.

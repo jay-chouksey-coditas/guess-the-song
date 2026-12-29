@@ -3,15 +3,18 @@ import type { ClientMessage, PlayerView } from '../../../server/game/protocol';
 import { api } from '../api';
 import type { GuessResult } from './Room';
 import { tally } from './tally';
+import { verdict } from './verdict';
 
 type Props = {
   view: PlayerView;
   serverNow: number;
   guess: (GuessResult & { key: number }) | undefined;
   send: (message: ClientMessage) => void;
+  /** The socket is open: a guess sent while it is not is lost. */
+  open: boolean;
 };
 
-/** The server takes one guess a second and ignores the rest without a word. */
+/** The server judges one guess a second and ignores the rest. */
 const GUESS_GAP_MS = 1200;
 
 let titleRequest: Promise<string[]> | undefined;
@@ -23,12 +26,12 @@ function loadTitles() {
   return titleRequest;
 }
 
-export function Round({ view, serverNow, guess, send }: Props) {
+export function Round({ view, serverNow, guess, send, open }: Props) {
   const [text, setText] = useState('');
   const [titles, setTitles] = useState<string[]>([]);
   const [waiting, setWaiting] = useState(false);
-  // Results from earlier rounds are not shown.
-  const [before] = useState(guess?.key ?? 0);
+  // Results from earlier rounds, or earlier guesses, are not shown.
+  const [before, setBefore] = useState(guess?.key ?? 0);
   const input = useRef<HTMLInputElement>(null);
   const result = guess && guess.key > before ? guess : undefined;
 
@@ -38,6 +41,7 @@ export function Round({ view, serverNow, guess, send }: Props) {
   const left = Math.max(0, Math.min(30, ((endsAt ?? 0) - serverNow) / 1000));
   const points = you?.points ?? (result?.correct ? result.points : null);
   const { got, of } = tally(view.players);
+  const said = points === null ? verdict(guess, before) : '';
 
   useEffect(() => {
     loadTitles().then(setTitles);
@@ -48,7 +52,8 @@ export function Round({ view, serverNow, guess, send }: Props) {
 
   function submit(event: FormEvent) {
     event.preventDefault();
-    if (!playing || waiting || !text.trim()) return;
+    if (!playing || !open || waiting || !text.trim()) return;
+    setBefore(guess?.key ?? 0);
     send({ type: 'guess', text });
     input.current?.select();
     setWaiting(true);
@@ -93,7 +98,7 @@ export function Round({ view, serverNow, guess, send }: Props) {
             autoComplete="off"
             disabled={!playing}
           />
-          <button type="submit" className="button primary" disabled={!playing || waiting}>
+          <button type="submit" className="button primary" disabled={!playing || !open || waiting}>
             Guess
           </button>
           <datalist id="titles">
@@ -103,9 +108,9 @@ export function Round({ view, serverNow, guess, send }: Props) {
           </datalist>
         </form>
       )}
-      {result && !result.correct && points === null && (
-        <p className="verdict wrong" role="status" key={result.key}>
-          Not that one. Try again.
+      {said && (
+        <p className="verdict wrong" role="status" key={guess?.key}>
+          {said}
         </p>
       )}
 
