@@ -1,0 +1,28 @@
+version: 1
+name: guess-the-song
+runtime: node22
+size: small
+
+build:
+  install: pnpm install --frozen-lockfile
+  command: pnpm build
+
+release: pnpm db:migrate
+
+services:
+  web:
+    start: node dist/server/index.js
+    port: 3000
+    healthcheck: /health
+
+database:
+  postgres: 16
+
+env:
+  NODE_ENV: production
+
+# Names only. The values are set in the lab UI.
+secrets:
+  - POTATO_CLIENT_ID
+  - POTATO_CLIENT_SECRET
+  - SESSION_SECRET

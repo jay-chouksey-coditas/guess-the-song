@@ -3,3 +3,6 @@ dist/
 .env
 *credentials*.json
 .superpowers/
+.env.*
+!.env.example
+*.log
