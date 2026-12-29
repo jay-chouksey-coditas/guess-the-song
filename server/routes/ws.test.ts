@@ -6,6 +6,7 @@ import type { RoundResult } from '../game/engine.js';
 import type { PlayerView, ServerMessage } from '../game/protocol.js';
 import { type Connection, createRooms, type RoomOptions } from '../game/rooms.js';
 import type { Song } from '../songs/catalog.js';
+import { connectionFor } from './ws.js';
 
 const catalog: Song[] = Array.from({ length: 12 }, (_, i) => ({
   id: `s${i}`,
@@ -249,15 +250,136 @@ describe('rooms', () => {
     expect(host.messages).toEqual([{ type: 'pong', sent: 42, server: 1_000_000 }]);
   });
 
-  it('does not broadcast again when one socket repeats join', () => {
+  it('answers a repeated join to that socket only, at most once a second', async () => {
     make();
     const room = code();
     const host = join(room, asha);
     const guest = join(room, ravi);
-    const before = host.messages.length;
+    await wait(250);
+    const [toHost, toGuest] = [host.messages.length, guest.messages.length];
+    for (let i = 0; i < 5; i++) guest.send({ type: 'join' });
+    await wait(500);
     guest.send({ type: 'join' });
-    expect(host.messages).toHaveLength(before);
-    expect(guest.view().players).toHaveLength(2);
+    expect(guest.messages).toHaveLength(toGuest + 1);
+    await wait(500);
+    guest.send({ type: 'join' });
+    expect(guest.messages).toHaveLength(toGuest + 2);
+    expect(host.messages).toHaveLength(toHost);
+  });
+
+  it('closes a socket that sends too many messages', () => {
+    make();
+    const room = code();
+    const host = join(room, asha);
+    const guest = join(room, ravi);
+    for (let i = 0; i < 100; i++) guest.send({ type: 'ping', sent: i });
+    expect(guest.closes).toEqual([{ code: 4429, reason: 'Too many messages' }]);
+    expect(guest.of('pong').length).toBeLessThan(21);
+    expect(host.closes).toEqual([]);
+  });
+
+  it('leaves room for the pings and guesses of an honest client', async () => {
+    const { host } = await started();
+    await wait(3000);
+    for (let i = 0; i < 10; i++) host.send({ type: 'ping', sent: i });
+    for (let second = 0; second < 25; second++) {
+      await wait(1000);
+      host.send({ type: 'guess', text: 'no idea' });
+      host.send({ type: 'ping', sent: second });
+    }
+    expect(host.closes).toEqual([]);
+    expect(host.of('guessResult')).toHaveLength(25);
+  });
+
+  it('sends a joiner the state at once, and the others one view per tick', async () => {
+    make();
+    const room = code();
+    const host = join(room, asha);
+    await wait(250);
+    const before = host.of('state').length;
+    const guests = Array.from({ length: 20 }, (_, i) => join(room, person(i)));
+    expect(guests[0]?.view().players.length).toBeGreaterThan(1);
+    expect(host.of('state')).toHaveLength(before);
+    await wait(250);
+    expect(host.of('state')).toHaveLength(before + 1);
+    expect(host.view().players).toHaveLength(21);
+    await wait(1000);
+    expect(host.of('state')).toHaveLength(before + 1);
+  });
+
+  it('batches correct guesses but sends the result and the reveal at once', async () => {
+    const { host, guest } = await started();
+    await wait(3000);
+    const before = host.of('state').length;
+    guest.send({ type: 'guess', text: titleFor(guest.view().previewUrl) });
+    expect(guest.of('guessResult')).toHaveLength(1);
+    expect(host.of('state')).toHaveLength(before);
+    await wait(250);
+    expect(host.view().players[1]?.gotIt).toBe(true);
+    host.send({ type: 'guess', text: titleFor(host.view().previewUrl) });
+    expect(host.view().phase).toBe('reveal');
+  });
+
+  it('survives a socket that fails to send, without logging the error', async () => {
+    make();
+    const room = code();
+    let broken = false;
+    const bad = socket();
+    const send = bad.connection.send;
+    bad.connection.send = (data) => {
+      if (broken) throw new Error('asha@coditas.com');
+      send(data);
+    };
+    const session = rooms.connect(room, asha, bad.connection);
+    session?.message('{"type":"join"}');
+    await wait(250);
+    broken = true;
+    expect(() => session?.message('{"type":"ping","sent":1}')).not.toThrow();
+    const guest = join(room, ravi);
+    await wait(250);
+    expect(() => session?.closed()).not.toThrow();
+    await wait(250);
+    expect(guest.view().players[0]?.connected).toBe(false);
+    expect(warnings.length).toBeGreaterThan(0);
+    expect(JSON.stringify(warnings)).not.toContain('@');
+  });
+
+  it('survives a start that fails, and can start again', async () => {
+    let fail = true;
+    const { host } = await started({
+      random: () => {
+        if (fail) throw new Error('asha@coditas.com');
+        return 0;
+      },
+    });
+    expect(host.view().phase).toBe('lobby');
+    expect(warnings).toHaveLength(1);
+    expect(JSON.stringify(warnings)).not.toContain('@');
+    fail = false;
+    host.send({ type: 'start', rounds: 5 });
+    await wait(0);
+    expect(host.view().phase).toBe('countdown');
+  });
+
+  it('refuses a new room when the server holds too many', () => {
+    make({ maxRooms: 2 });
+    code(person(1));
+    expect(rooms.atCapacity()).toBe(false);
+    code(person(2));
+    expect(rooms.atCapacity()).toBe(true);
+    expect(rooms.create(person(3))).toBeUndefined();
+  });
+
+  it('refuses a new socket when the server holds too many', () => {
+    make({ maxSockets: 2 });
+    const room = code();
+    const first = join(room, asha);
+    join(room, ravi);
+    const s = socket();
+    expect(rooms.connect(room, person(1), s.connection)).toBeUndefined();
+    expect(s.closes).toEqual([{ code: 1013, reason: 'Server is busy' }]);
+    first.session.closed();
+    expect(rooms.connect(room, person(1), socket().connection)).toBeDefined();
   });
 
   it('keeps going and hides the error when saving a round fails', async () => {
@@ -287,7 +409,7 @@ describe('rooms', () => {
     expect(warnings).toHaveLength(1);
   });
 
-  it('marks a player away only when their last socket closes', () => {
+  it('marks a player away only when their last socket closes', async () => {
     make();
     const room = code();
     const host = join(room, asha);
@@ -295,8 +417,10 @@ describe('rooms', () => {
     const second = join(room, ravi);
     const connected = () => host.view().players.find((p) => p.name === 'Ravi')?.connected;
     first.session.closed();
+    await wait(250);
     expect(connected()).toBe(true);
     second.session.closed();
+    await wait(250);
     expect(connected()).toBe(false);
   });
 
@@ -433,7 +557,7 @@ describe('room routes', () => {
     for (let i = 0; i < 3; i++) {
       const player = await open(app, await room(app), asha);
       player.ws.send('{"type":"join"}');
-      await vi.waitFor(() => expect(player.messages).toHaveLength(1));
+      await vi.waitFor(() => expect(player.messages).not.toHaveLength(0));
     }
     const res = await app.inject({
       method: 'POST',
@@ -507,6 +631,16 @@ describe('room routes', () => {
     );
   });
 
+  it.each([
+    ['binary frames', (ws: { send(data: Buffer): void }) => ws.send(Buffer.from('x'))],
+    ['protocol pings', (ws: { ping(): void }) => ws.ping()],
+  ])('counts %s against the message limit', async (_label, flood) => {
+    const app = await build();
+    const player = await open(app, await room(app), asha);
+    for (let i = 0; i < 100; i++) flood(player.ws);
+    expect((await player.close)[0]).toBe(4429);
+  });
+
   it('closes only the socket that sends an oversized message', async () => {
     const app = await build();
     const code = await room(app);
@@ -514,7 +648,7 @@ describe('room routes', () => {
     const guest = await open(app, code, ravi);
     host.ws.send('{"type":"join"}');
     guest.ws.send('{"type":"join"}');
-    await vi.waitFor(() => expect(guest.messages).toHaveLength(1));
+    await vi.waitFor(() => expect(guest.messages).not.toHaveLength(0));
     guest.ws.send('x'.repeat(5000));
     expect((await guest.close)[0]).toBe(1009);
     await vi.waitFor(() =>
@@ -524,5 +658,41 @@ describe('room routes', () => {
     );
     host.ws.send('{"type":"ping","sent":1}');
     await vi.waitFor(() => expect(host.messages.at(-1)).toMatchObject({ type: 'pong', sent: 1 }));
+  });
+});
+
+describe('a socket that does not read', () => {
+  const fake = (bufferedAmount: number) => {
+    const calls: string[] = [];
+    const socket = {
+      bufferedAmount,
+      send: () => void calls.push('send'),
+      close: () => void calls.push('close'),
+      terminate: () => void calls.push('terminate'),
+    };
+    return { calls, connection: connectionFor(socket) };
+  };
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('is sent to while less than 1 MB waits', () => {
+    const { calls, connection } = fake(1024 * 1024);
+    connection.send('x');
+    expect(calls).toEqual(['send']);
+  });
+
+  it('is terminated when more than that waits', () => {
+    const { calls, connection } = fake(1024 * 1024 + 1);
+    connection.send('x');
+    expect(calls).toEqual(['terminate']);
+  });
+
+  it('is terminated if it does not finish closing', async () => {
+    vi.useFakeTimers();
+    const { calls, connection } = fake(0);
+    connection.close(4429, 'Too many messages');
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(calls).toEqual(['close', 'terminate']);
   });
 });

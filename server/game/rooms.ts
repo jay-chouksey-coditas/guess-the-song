@@ -20,6 +20,13 @@ const TICK_MS = 250;
 const EMPTY_ROOM_MS = 10 * 60_000;
 const ROOMS_PER_USER = 3;
 const SOCKETS_PER_USER = 5;
+/** For the whole server, so that no one can fill its memory. */
+const MAX_ROOMS = 300;
+const MAX_SOCKETS = 3000;
+/** Each socket may send this many messages at once, then this many a second. */
+const MESSAGE_BURST = 20;
+const MESSAGES_PER_SECOND = 10;
+const REPEAT_JOIN_MS = 1000;
 /** No 0, O, 1 or I: the code is read out on a call. */
 const CODE_LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
@@ -29,6 +36,9 @@ export const CLOSE = {
   expired: { code: 4404, reason: 'Room closed' },
   full: { code: 4403, reason: 'Room is full' },
   tooManyTabs: { code: 4409, reason: 'Opened in too many tabs' },
+  tooFast: { code: 4429, reason: 'Too many messages' },
+  /** Not a 44xx: the client may try again later. */
+  busy: { code: 1013, reason: 'Server is busy' },
 };
 
 /** What a room needs of a socket. */
@@ -51,30 +61,71 @@ export type RoomOptions = {
   now?: () => number;
   /** Numbers in [0, 1), for the order of the songs. */
   random?: () => number;
+  maxRooms?: number;
+  maxSockets?: number;
+};
+
+type Socket = {
+  user: User;
+  /** Once it has sent `join`. */
+  joined: boolean;
+  /** Messages it may still send, as of `refilledAt`. */
+  allowance: number;
+  refilledAt: number;
+  /** When a repeated `join` was last answered. */
+  repeatedAt: number;
 };
 
 type Room = {
   state: GameState;
   createdBy: string;
-  /** Every open socket, oldest first. `joined` once it has sent `join`. */
-  sockets: Map<Connection, { user: User; joined: boolean }>;
+  /** Every open socket, oldest first. */
+  sockets: Map<Connection, Socket>;
+  /** Changed since the last views were sent: the next tick sends them. */
+  dirty: boolean;
   /** When the last joined socket went, or null while there is one. */
   emptySince: number | null;
   /** Previews for a start are being looked up. */
   starting: boolean;
 };
 
+/** Only a short code of capitals: an error's text can hold email addresses. */
+function errorCode(error: unknown) {
+  const { code, cause } = (error ?? {}) as { code?: unknown; cause?: { code?: unknown } };
+  return [code, cause?.code].find(
+    (value) => typeof value === 'string' && /^[A-Z0-9_]{1,32}$/.test(value),
+  );
+}
+
 export type Rooms = ReturnType<typeof createRooms>;
 
 export function createRooms(options: RoomOptions) {
   const { catalog, previews, saveRound, log, now = Date.now, random = Math.random } = options;
+  const { maxRooms = MAX_ROOMS, maxSockets = MAX_SOCKETS } = options;
   const rooms = new Map<string, Room>();
 
   const timer = setInterval(tick, TICK_MS);
   timer.unref();
 
+  /** A bug in one room must not stop the process, which holds them all. */
+  function guard(doing: string, work: () => void) {
+    try {
+      work();
+    } catch (error) {
+      log.warn({ code: errorCode(error) }, `${doing} failed`);
+    }
+  }
+
+  function sendText(connection: Connection, data: string) {
+    guard('sending', () => connection.send(data));
+  }
+
   function send(connection: Connection, message: ServerMessage) {
-    connection.send(JSON.stringify(message));
+    sendText(connection, JSON.stringify(message));
+  }
+
+  function sendState(room: Room, connection: Connection, email: string) {
+    send(connection, { type: 'state', view: viewFor(room.state, email) });
   }
 
   function sendTo(room: Room, email: string, message: ServerMessage) {
@@ -84,6 +135,7 @@ export function createRooms(options: RoomOptions) {
   }
 
   function broadcast(room: Room) {
+    room.dirty = false;
     const views = new Map<string, string>();
     for (const [connection, { user, joined }] of room.sockets) {
       if (!joined) continue;
@@ -92,7 +144,7 @@ export function createRooms(options: RoomOptions) {
         view = JSON.stringify({ type: 'state', view: viewFor(room.state, user.email) });
         views.set(user.email, view);
       }
-      connection.send(view);
+      sendText(connection, view);
     }
   }
 
@@ -101,22 +153,22 @@ export function createRooms(options: RoomOptions) {
     try {
       await saveRound(result);
     } catch (error) {
-      // Only a database error code: the error itself holds email addresses.
-      const { code, cause } = (error ?? {}) as { code?: unknown; cause?: { code?: unknown } };
-      const found = [code, cause?.code].find(
-        (value) => typeof value === 'string' && /^[A-Z0-9_]{1,32}$/.test(value),
-      );
       const { gameId, round } = result;
-      log.warn({ gameId, round, code: found }, 'saving a round failed');
+      log.warn({ gameId, round, code: errorCode(error) }, 'saving a round failed');
     }
   }
 
   function dispatch(room: Room, event: GameEvent) {
+    const { phase, round } = room.state;
     const { state, effects } = reduce(room.state, event, now(), catalog);
     room.state = state;
     for (const effect of effects) {
-      if (effect.type === 'broadcast') broadcast(room);
-      else if (effect.type === 'tell') sendTo(room, effect.email, effect.message);
+      // A new phase goes out at once; the rest is gathered up until the next tick,
+      // or a full room would be sent thousands of views a second.
+      if (effect.type === 'broadcast') {
+        if (state.phase !== phase || state.round !== round) broadcast(room);
+        else room.dirty = true;
+      } else if (effect.type === 'tell') sendTo(room, effect.email, effect.message);
       else void save(effect.result);
     }
   }
@@ -142,13 +194,16 @@ export function createRooms(options: RoomOptions) {
     if (!socket) return;
     // A repeat only asks for the state again: a join would send it to everyone.
     if (socket.joined) {
-      send(connection, { type: 'state', view: viewFor(room.state, socket.user.email) });
+      if (now() - socket.repeatedAt < REPEAT_JOIN_MS) return;
+      socket.repeatedAt = now();
+      sendState(room, connection, socket.user.email);
       return;
     }
     socket.joined = true;
     dispatch(room, { type: 'join', user: socket.user });
     if (room.state.players.has(socket.user.email)) {
       room.emptySince = null;
+      sendState(room, connection, socket.user.email);
     } else {
       room.sockets.delete(connection);
       connection.close(CLOSE.full.code, CLOSE.full.reason);
@@ -184,6 +239,14 @@ export function createRooms(options: RoomOptions) {
   function receive(room: Room, connection: Connection, text: string) {
     const socket = room.sockets.get(connection);
     if (!socket) return;
+    const refill = ((now() - socket.refilledAt) * MESSAGES_PER_SECOND) / 1000;
+    socket.allowance = Math.min(MESSAGE_BURST, socket.allowance + refill) - 1;
+    socket.refilledAt = now();
+    if (socket.allowance < 0) {
+      remove(room, connection);
+      connection.close(CLOSE.tooFast.code, CLOSE.tooFast.reason);
+      return;
+    }
     let data: unknown;
     try {
       data = JSON.parse(text);
@@ -202,8 +265,12 @@ export function createRooms(options: RoomOptions) {
     }
     if (!socket.joined) return;
     const { email } = socket.user;
-    if (message.type === 'start') void start(room, email, message.rounds);
-    else if (message.type === 'guess') dispatch(room, { type: 'guess', email, text: message.text });
+    if (message.type === 'start') {
+      start(room, email, message.rounds).catch((error) => {
+        log.warn({ code: errorCode(error) }, 'starting a game failed');
+      });
+    } else if (message.type === 'guess')
+      dispatch(room, { type: 'guess', email, text: message.text });
     else dispatch(room, { type: 'next', email });
   }
 
@@ -217,8 +284,14 @@ export function createRooms(options: RoomOptions) {
 
   function tick() {
     for (const [code, room] of rooms) {
-      if (room.emptySince !== null && now() - room.emptySince >= EMPTY_ROOM_MS) drop(code, room);
-      else dispatch(room, { type: 'tick' });
+      guard('ticking a room', () => {
+        if (room.emptySince !== null && now() - room.emptySince >= EMPTY_ROOM_MS) {
+          drop(code, room);
+          return;
+        }
+        dispatch(room, { type: 'tick' });
+        if (room.dirty) broadcast(room);
+      });
     }
   }
 
@@ -230,10 +303,16 @@ export function createRooms(options: RoomOptions) {
     return code;
   }
 
+  const atCapacity = () => rooms.size >= maxRooms;
+  const socketCount = () => [...rooms.values()].reduce((sum, room) => sum + room.sockets.size, 0);
+
   return {
+    /** Whether the server holds as many rooms as it will. */
+    atCapacity,
+
     /**
      * The new room's code. At the limit, the user's oldest empty room makes way;
-     * undefined when all of them are in use.
+     * undefined when all of them are in use, or the server is full.
      */
     create(user: User): string | undefined {
       const own = [...rooms].filter(([, room]) => room.createdBy === user.email);
@@ -242,11 +321,13 @@ export function createRooms(options: RoomOptions) {
         if (!idle) return undefined;
         drop(...idle);
       }
+      if (atCapacity()) return undefined;
       const code = newCode();
       rooms.set(code, {
         state: createGame(code, randomUUID(), user, now()),
         createdBy: user.email,
         sockets: new Map(),
+        dirty: false,
         emptySince: now(),
         starting: false,
       });
@@ -260,7 +341,17 @@ export function createRooms(options: RoomOptions) {
         connection.close(CLOSE.notFound.code, CLOSE.notFound.reason);
         return undefined;
       }
-      room.sockets.set(connection, { user, joined: false });
+      if (socketCount() >= maxSockets) {
+        connection.close(CLOSE.busy.code, CLOSE.busy.reason);
+        return undefined;
+      }
+      room.sockets.set(connection, {
+        user,
+        joined: false,
+        allowance: MESSAGE_BURST,
+        refilledAt: now(),
+        repeatedAt: Number.NEGATIVE_INFINITY,
+      });
       const own = [...room.sockets].filter(([, s]) => s.user.email === user.email);
       const oldest = own[0]?.[0];
       if (own.length > SOCKETS_PER_USER && oldest) {
@@ -268,8 +359,8 @@ export function createRooms(options: RoomOptions) {
         oldest.close(CLOSE.tooManyTabs.code, CLOSE.tooManyTabs.reason);
       }
       return {
-        message: (text) => receive(room, connection, text),
-        closed: () => remove(room, connection),
+        message: (text) => guard('handling a message', () => receive(room, connection, text)),
+        closed: () => guard('closing a socket', () => remove(room, connection)),
       };
     },
 

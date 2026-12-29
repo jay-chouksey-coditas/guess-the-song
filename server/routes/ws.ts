@@ -2,12 +2,37 @@ import fastifyWebsocket from '@fastify/websocket';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { currentUser, requireUser } from '../auth.js';
 import { loadConfig } from '../config.js';
-import type { Rooms } from '../game/rooms.js';
+import type { Connection, Rooms } from '../game/rooms.js';
 
 /** The largest message a client may send, in bytes. */
 const MAX_MESSAGE = 4096;
 /** A socket that has not answered one ping by the next is dead. */
 const HEARTBEAT_MS = 15_000;
+/** A socket with more than this waiting to be sent is not reading. */
+const MAX_BUFFERED = 1024 * 1024;
+/** How long a socket has to finish closing before it is cut off. */
+const CLOSE_MS = 5000;
+
+type Sending = {
+  readonly bufferedAmount: number;
+  send(data: string): void;
+  close(code: number, reason: string): void;
+  terminate(): void;
+};
+
+/** A socket as the rooms use it, never holding much for a client that will not read. */
+export function connectionFor(socket: Sending): Connection {
+  return {
+    send(data) {
+      if (socket.bufferedAmount > MAX_BUFFERED) socket.terminate();
+      else socket.send(data);
+    },
+    close(code, reason) {
+      socket.close(code, reason);
+      setTimeout(() => socket.terminate(), CLOSE_MS).unref();
+    },
+  };
+}
 
 /**
  * Other *.coditas.net apps are same-site, so the session cookie goes with their
@@ -37,6 +62,9 @@ export async function registerRoomRoutes(
     const user = currentUser(request);
     const code = user && rooms.create(user);
     if (!code) {
+      if (rooms.atCapacity()) {
+        return reply.code(503).send({ error: 'The server is full. Try again later.' });
+      }
       return reply.code(429).send({ error: 'You already have 3 rooms in use' });
     }
     return { code };
@@ -46,10 +74,8 @@ export async function registerRoomRoutes(
     const user = currentUser(request);
     const { code } = request.query as { code?: unknown };
     if (!user) return socket.close();
-    const session = rooms.connect(typeof code === 'string' ? code : '', user, {
-      send: (data) => socket.send(data),
-      close: (status, reason) => socket.close(status, reason),
-    });
+    const connection = connectionFor(socket);
+    const session = rooms.connect(typeof code === 'string' ? code : '', user, connection);
     if (!session) return;
 
     let alive = true;
@@ -61,8 +87,12 @@ export async function registerRoomRoutes(
     socket.on('pong', () => {
       alive = true;
     });
-    socket.on('message', (data, isBinary) => {
-      if (!isBinary) session.message(data.toString());
+    // Binary frames and pings carry nothing for the room, but count against the limit.
+    socket.on('message', (data, isBinary) => session.message(isBinary ? '' : data.toString()));
+    // `ws` answers each ping by itself, which queues data like any other send.
+    socket.on('ping', () => {
+      if (socket.bufferedAmount > MAX_BUFFERED) socket.terminate();
+      else session.message('');
     });
     socket.on('close', () => {
       clearInterval(heartbeat);

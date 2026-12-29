@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { buildApp } from '../app.js';
 import { loadCatalog, pickSongs, type Song } from './catalog.js';
 import { fold, isCorrectGuess } from './match.js';
@@ -190,38 +190,106 @@ describe('preview lookup', () => {
     expect(urls).toHaveLength(3);
   });
 
+  const HOURS_6 = 6 * 60 * 60_000;
+  const many = (count: number) =>
+    Array.from({ length: count }, (_, i) => ({ appleTrackId: i + 1 }) as Song);
+
   it('looks again after six hours, keeping the old answer if Apple fails', async () => {
     const { urls, state, fetchFn } = apple();
     let time = 0;
     const lookup = createPreviewLookup({ fetchFn, now: () => time });
     await lookup(songs);
-    time = 6 * 60 * 60_000;
+    time = HOURS_6;
     state.down = true;
     expect((await lookup(songs)).size).toBe(3);
     expect(urls).toHaveLength(2);
   });
 
   it.each([
+    ['an empty answer', []],
+    ['a partial answer', [1, 2]],
+  ])('keeps the URLs it has after %s', async (_label, without) => {
+    const missing: number[] = [];
+    const { urls, fetchFn } = apple(missing);
+    let time = 0;
+    const lookup = createPreviewLookup({ fetchFn, now: () => time });
+    await lookup(songs);
+    missing.push(...(without.length ? without : [1, 2, 3]));
+    time = HOURS_6;
+    await lookup(songs);
+    await vi.waitFor(() => expect(urls).toHaveLength(2));
+    await new Promise((done) => setImmediate(done));
+    expect((await lookup(songs)).size).toBe(3);
+  });
+
+  it('remembers nothing from an empty answer', async () => {
+    const missing = [1, 2, 3];
+    const { fetchFn } = apple(missing);
+    let time = 0;
+    const lookup = createPreviewLookup({ fetchFn, now: () => time });
+    expect((await lookup(songs)).size).toBe(0);
+    missing.length = 0;
+    time = 5000;
+    expect((await lookup(songs)).size).toBe(3);
+  });
+
+  it('asks again about a missing track after a minute', async () => {
+    const missing = [2];
+    const { urls, fetchFn } = apple(missing);
+    let time = 0;
+    const lookup = createPreviewLookup({ fetchFn, now: () => time });
+    await lookup(songs);
+    missing.length = 0;
+    time = 59_999;
+    expect((await lookup(songs)).size).toBe(2);
+    time = 60_000;
+    expect((await lookup(songs)).size).toBe(3);
+    expect(urls.at(-1)).toBe('https://itunes.apple.com/lookup?id=2&country=IN');
+  });
+
+  it.each([
+    ['all the URLs', []],
+    ['nearly all of them', [7]],
+  ])('does not wait for Apple when it has %s', async (_label, missing) => {
+    const { fetchFn } = apple(missing);
+    let time = 0;
+    let slow = false;
+    const lookup = createPreviewLookup({
+      fetchFn: (...args) => (slow ? new Promise<Response>(() => {}) : fetchFn(...args)),
+      now: () => time,
+    });
+    await lookup(many(10));
+    slow = true;
+    time = HOURS_6;
+    expect((await lookup(many(10))).size).toBe(10 - missing.length);
+    expect((await lookup(many(10))).size).toBe(10 - missing.length);
+  });
+
+  it.each([
     ['an error status', { status: 403, down: false }],
     ['no answer', { status: 200, down: true }],
-  ])('returns nothing and does not remember %s', async (_label, failure) => {
-    const { state, fetchFn } = apple();
-    const lookup = createPreviewLookup({ fetchFn });
+  ])('returns nothing after %s, and waits 5 s before asking again', async (_label, failure) => {
+    const { urls, state, fetchFn } = apple();
+    let time = 0;
+    const lookup = createPreviewLookup({ fetchFn, now: () => time });
     Object.assign(state, failure);
     expect((await lookup(songs)).size).toBe(0);
     Object.assign(state, { status: 200, down: false });
+    time = 4999;
+    expect((await lookup(songs)).size).toBe(0);
+    expect(urls).toHaveLength(1);
+    time = 5000;
     expect((await lookup(songs)).size).toBe(3);
   });
 
   it('never asks more than 15 times a minute', async () => {
-    const { urls, state, fetchFn } = apple();
+    const { urls, fetchFn } = apple();
     let time = 0;
     const lookup = createPreviewLookup({ fetchFn, now: () => time });
-    state.down = true;
-    for (let i = 0; i < 30; i++) await lookup(songs);
+    for (let id = 1; id <= 30; id++) await lookup([{ appleTrackId: id } as Song]);
     expect(urls).toHaveLength(15);
     time = 60_000;
-    await lookup(songs);
+    await lookup([{ appleTrackId: 99 } as Song]);
     expect(urls).toHaveLength(16);
   });
 });
