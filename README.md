@@ -68,16 +68,12 @@ already saved.
 
 ## Release to Coditas Lab (owner's steps)
 
-1. Create an empty GitHub repo and push the branch `build/game`:
+1. Create an empty GitHub repo and push `main`, which the lab deploys:
 
    ```sh
    git remote add origin <repo URL>
-   git push -u origin build/game
+   git push -u origin main
    ```
-
-   **The lab must deploy `build/game`.** `main` holds only the design and plan, with no app and no
-   `lab.yml`. Either choose `build/game` for the app on the lab, or merge it into `main`, push
-   `main` and deploy that.
 2. On [lab.coditas.net](https://lab.coditas.net), click **New app**, connect GitHub and pick the
    repo. The name in `lab.yml` is `guess-the-song`.
 3. On the app's **Variables** tab set `POTATO_CLIENT_ID` and `POTATO_CLIENT_SECRET`. The Potato
